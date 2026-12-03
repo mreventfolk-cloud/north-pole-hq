@@ -205,3 +205,88 @@ summary{cursor:pointer;color:var(--paper)}
 .house-watch .status-warning{border-color:#db9d54}.house-watch .status-warning dd{color:#ffc785}
 .house-watch .status-danger{border-color:#d77883}.house-watch .status-danger dd{color:#ffb6c2}
 @media(max-width:670px){.house-watch dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Academy registrar and parchment credentials */
+.academy{margin:24px 0;border:1px solid var(--line);border-radius:12px;background:#101e2a;overflow:hidden}
+.academy-hero{padding:24px;background:linear-gradient(90deg,#101b27,#101b2788),var(--workshop) center/cover;border-bottom:1px solid var(--line)}
+.academy-hero h2{font-size:clamp(25px,4vw,42px);margin:6px 0 0}
+.academy-fold{border-bottom:1px solid var(--line)}
+.academy-fold>summary{padding:12px 14px;color:#f2d597;font-weight:600}
+.academy-content{padding:0 14px 14px}
+.academy-content>.academy-fold{border:1px solid var(--line);border-radius:6px;margin-bottom:6px}
+.academy-source{padding:0 14px 12px;font-size:12px;color:var(--muted)}
+.academy-source a{text-decoration:underline}
+.academy-careers{columns:2;padding-inline-start:20px}
+.academy-careers li{break-inside:avoid;margin-bottom:4px}
+.academy-table{overflow-x:auto;margin:8px 0}
+.academy-table table{border-collapse:collapse;width:100%;font-size:13px}
+.academy-table th,.academy-table td{text-align:left;padding:5px 7px;border-bottom:1px solid var(--line);vertical-align:top}
+.academy-table thead{background:#152b32}
+.frostwick-grid,.credential-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
+.frostwick-grid article{padding:8px 10px;border:1px solid var(--line);border-radius:7px}
+.frostwick-grid h4,.credential-doc h4{margin:0}
+.frostwick-grid p{font-size:13px;margin:3px 0}
+.credential-fold{border:1px solid var(--line);border-radius:7px}
+.credential-doc{color:#492f24;background:#f6e5be;position:relative;padding:16px;border:5px double #9b6e3f;border-radius:2px;min-height:130px}
+.credential-doc p{color:#492f24}.credential-doc .academy-table thead{background:#e7d2a1}
+.credential-number{display:block;font-size:10px;letter-spacing:.08em;color:#795139}
+.credential-signature{font:italic 18px Georgia;margin-bottom:0;font-weight:600}
+.credential-seal{float:right;display:grid;place-content:center;text-align:center;width:38px;height:38px;line-height:1;color:#ffe2ab;background:#782e3d;border:3px double #d9a67d;border-radius:50%;transform:rotate(-12deg);font:bold 10px Georgia;margin-left:6px}
+.academy-status{padding-left:17px;color:#e7c990;font-size:13px}
+.list-overdue{color:#ffd3d8;background:#732737;padding:1px 6px;border-radius:4px;width:fit-content}
+@media(max-width:620px){.credential-grid{grid-template-columns:1fr}.academy-careers{columns:1}.academy-content{padding-inline:9px}.credential-doc{padding:9px}}
+
+.elf-personal{margin:8px 0 13px;padding:9px 11px;border-left:2px solid #b58a56;background:#d7b57512}
+.elf-personal>strong,.elf-personal>span{display:block}
+.elf-personal>strong{color:#f1d4a2}.elf-personal>span{font-size:.84rem;color:var(--muted)}
+.elf-personal summary,.elf-qualifications summary{padding-inline:0}
+.elf-personal .academy-content,.elf-qualifications .academy-content{padding-inline:0}
+.frostwick-album{margin:26px 0;padding:clamp(14px,3vw,36px);border:3px double #ad8047;border-radius:18px 8px;color:#38271e;background:radial-gradient(ellipse at top,#f9eacd,#e2c69b);box-shadow:inset 0 0 35px #79512835}
+.frostwick-album header{display:flex;align-items:center;justify-content:center;gap:clamp(12px,3vw,30px);text-align:center}
+.frostwick-album h2{color:#443024;margin:0;font-size:clamp(28px,5vw,53px)}
+.frostwick-album h3{color:#54352a;margin:10px 0}.frostwick-album p{color:inherit}
+.frostwick-album header p{margin:5px 0}
+.frostwick-album .frostwick-motto{color:#79343d;font:italic 1.2rem Georgia,serif}
+.frostwick-crest{flex:none;width:clamp(54px,13vw,106px);aspect-ratio:1;background:var(--frost-crest) center/contain no-repeat}
+.frostwick-tree{text-align:center;margin:20px 0}
+.frostwick-parents,.frostwick-children{display:grid;gap:clamp(7px,1.6vw,20px);align-items:start}
+.frostwick-parents{grid-template-columns:repeat(2,minmax(0,1fr));max-width:410px;margin:0 auto}
+.frostwick-parents::after{content:"";grid-column:1/-1;width:50%;height:13px;justify-self:center;border:1px solid #a37b48;border-top:0}
+.frostwick-children{grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid #a37b48;padding-top:12px}
+.frostwick-member{border:1px solid #a78255;border-radius:8px 8px 3px 3px;background:#ffefd195}
+.frostwick-member summary{display:grid;justify-items:center;gap:4px;padding:8px 3px;list-style:none;cursor:pointer;color:#39291f}
+.frostwick-member summary::-webkit-details-marker{display:none}.frostwick-member summary>span:last-child{font-size:.78rem}
+.frostwick-member summary::after{content:"+";line-height:1;color:#773744;font-weight:bold}
+.frostwick-member[open] summary::after{content:"−"}
+.frostwick-member p{padding:0 8px 8px;margin:0;font-size:.88rem}
+.frostwick-portrait{display:block;width:min(94%,116px);aspect-ratio:1;border:3px double #a78041;border-radius:49% 49% 8% 8%;background:var(--portrait) center/cover no-repeat;box-shadow:0 2px 5px #533b3b42}
+.frostwick-snowflake{--portrait:var(--snowflake)}.frostwick-dash{--portrait:var(--dash)}
+.frostwick-keepsakes{display:grid;grid-template-columns:auto minmax(0,1fr);gap:clamp(12px,3vw,25px);align-items:center;border-top:1px solid #aa8252;padding-top:14px}
+.frostwick-keepsakes figure{margin:0;text-align:center;font:italic .87rem Georgia,serif}.frostwick-keepsakes .frostwick-portrait{width:clamp(66px,14vw,108px);margin:0 auto 6px}
+@media(max-width:640px){.frostwick-children{grid-template-columns:repeat(2,minmax(0,1fr))}.frostwick-keepsakes{grid-template-columns:minmax(0,1fr)}}
+.frostwick-portrait:not(.frostwick-snowflake,.frostwick-dash){background-image:url("art/frostwick-portraits.png");background-size:300% 300%;background-position:var(--portrait-position)}
+.frostwick-holly{--portrait-position:0% 0%}.frostwick-bernard{--portrait-position:50% 0%}.frostwick-juniper{--portrait-position:100% 0%}
+.frostwick-everett{--portrait-position:0% 50%}.frostwick-merry{--portrait-position:50% 50%}.frostwick-clover{--portrait-position:100% 50%}
+.frostwick-pip{--portrait-position:0% 100%}.frostwick-tinsel{--portrait-position:50% 100%}.frostwick-flurry{--portrait-position:100% 100%}
+.frostwick-crest,.frostwick-cottage{background-image:url("art/frostwick-keepsakes.png");background-size:200% 100%;background-repeat:no-repeat}
+.frostwick-crest{background-position:left center;border-radius:50%;mix-blend-mode:multiply}
+.frostwick-cottage{display:block;width:clamp(90px,17vw,165px);aspect-ratio:1;background-position:right center;border:4px double #996f3d;border-radius:6px}
+.frostwick-keepsakes{grid-template-columns:auto auto minmax(0,1fr)}
+@media(max-width:640px){.frostwick-keepsakes{grid-template-columns:repeat(2,minmax(0,1fr))}.frostwick-keepsakes>div{grid-column:1/-1}.frostwick-cottage{justify-self:center}}
+
+.guardian-invitation{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;align-items:center;margin:14px 0;padding:14px 18px;border:1px solid #93693f;border-radius:10px;background:linear-gradient(120deg,#fff0d0,#e9cea1);color:#3e281d}
+.guardian-invitation h2{margin:2px 0;color:#553123;font-size:clamp(20px,3vw,27px)}
+.guardian-invitation p{margin:4px 0;color:#493124}
+.guardian-invitation .tag{color:#7b3539}.guardian-invitation .credential-seal{float:none;margin:0}
+.guardian-body{white-space:pre-wrap}
+.frostwick-album .frostwick-member{border:0;background:none}
+.frostwick-member summary{gap:3px;padding:4px 2px 6px}
+.frostwick-album .frostwick-portrait{width:min(96%,149px);border:5px double #a5773d;background-color:#855c39}
+.frostwick-parents{gap:8px}.frostwick-children{gap:14px 8px}
+.frostwick-crest{width:clamp(66px,15vw,125px)}
+.frostwick-parents::after{height:9px;border:solid #a37b48;border-width:0 1px 1px}
+.frostwick-tree>h3:nth-of-type(2){position:relative;margin:0;padding:9px 0 8px;font-style:italic}
+.frostwick-tree>h3:nth-of-type(2)::before{content:"";position:absolute;top:0;left:50%;height:8px;border-left:1px solid #a37b48}
+.frostwick-keepsakes .frostwick-portrait{width:clamp(66px,14vw,108px)}
+@media(max-width:620px){.guardian-invitation{grid-template-columns:auto minmax(0,1fr);padding:12px}.guardian-invitation .button{grid-column:2;justify-self:start}}
+.frostwick-portrait:not(.frostwick-snowflake,.frostwick-dash,.frostwick-flurry){background-image:url("art/frostwick-family.png")}

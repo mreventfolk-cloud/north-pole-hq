@@ -4,21 +4,25 @@ const $ = selector => document.querySelector(selector);
 const main = $('#main');
 const dialog = $('#dialog');
 const panel = $('#dialog-content');
-const storagePrefix='north-pole-hq-v1-';
+const preview = false;
+const previewStoragePrefix=preview?'north-pole-hq-academy-uat-v1-':'north-pole-hq-v1-';
 const children = () => (app.data.family_tracking || []).map(row=>row.child);
-const stages = {manufacturing:'Manufacturing',quality:'Quality assurance',wrapping:'Wrapping',loading:'Sleigh loading',readiness:'Delivery readiness'};
+const stages = {manufacturing:'Manufacturing',quality:'Quality assurance',wrapping:'Santa sack packing',loading:'Sleigh loading',readiness:'Delivery readiness'};
 const kinds = {Santa:'Santa’s letters', Memo:'Corporate memos', Incident:'Incident reports', Mission:'Daily missions', Alert:'Security alerts', 'Elf note':'Handwritten elf notes'};
 const pages = {hq:'Headquarters', dispatch:'Dispatch', mission:'Missions', workshop:'Workshop', personnel:'Elves', sleigh:'Sleigh', archive:'Archive', lodge:'Field post'};
 const local = {
-  get(key, fallback) { try { return JSON.parse(localStorage.getItem(storagePrefix+key)) ?? fallback; } catch { return fallback; } },
-  set(key, value) { try { localStorage.setItem(storagePrefix+key,JSON.stringify(value)); } catch { /* Keep the active session usable. */ } }
+  get(key, fallback) { try { return JSON.parse(localStorage.getItem(previewStoragePrefix+key)) ?? fallback; } catch { return fallback; } },
+  remove(key) { try {localStorage.removeItem(previewStoragePrefix+key);} catch { /* Storage is optional. */ } },
+  set(key, value) { try { localStorage.setItem(previewStoragePrefix+key,JSON.stringify(value)); } catch { /* Keep the active session usable. */ } }
 };
+const initialPreviewClock='2026-12-04T08:00';
 const initialOfficeFilters=()=>({date:'',kind:'',department:'',state:''});
+const previewSample=()=>structuredClone(preview.sample);
 const compactBriefing=matchMedia('(max-width:670px)');
-let app = {db:null, session:null, role:null,
-  data:{}, 
+let app = {db:null, session:null, role:preview ? 'family' : null,
+  data:preview ? local.get('family-post-data',null)||previewSample() : {}, 
   read:local.get('read',{}),
-  clock:'', officeFilters:initialOfficeFilters(), filter:'All', busy:true, error:null};
+  clock:local.get('family-post-clock',initialPreviewClock), officeFilters:initialOfficeFilters(), filter:'All', busy:!preview, error:null};
 const dateFmt = new Intl.DateTimeFormat('en-US',{timeZone:'Etc/GMT+5',month:'short',day:'numeric'});
 const dashboardDate = new Intl.DateTimeFormat('en-US',{timeZone:'Etc/GMT+5',weekday:'short',month:'short',day:'numeric',year:'numeric'});
 const timeFmt = new Intl.DateTimeFormat('en-US',{timeZone:'Etc/GMT+5',hour:'numeric',minute:'2-digit'});
@@ -32,14 +36,14 @@ const toEastern = input => {
   if (!Number.isFinite(result) || inputDate(result)!==input) throw Error('Enter a valid Eastern time.');
   return new Date(result).toISOString();
 };
-const now = () => app.familyPreview ? new Date(toEastern(app.clock)) : new Date();
+const now = () => preview || app.familyPreview ? new Date(toEastern(app.clock)) : new Date();
 const safe = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
-const familyCanWrite=()=>!app.familyPreview;
+const familyCanWrite=()=>!app.familyPreview||!!preview;
 const isParent = () => app.role === 'parent' && !app.familyPreview;
 const all = () => [...(app.data.transmissions || [])].sort((a,b)=>new Date(b.publish_at)-new Date(a.publish_at)||b.id-a.id);
 const due = () => {
   // Production family queries use the database clock and RLS.
-  if (app.role!=='parent') return all();
+  if (!preview && app.role!=='parent') return all();
   return all().filter(row => row.status==='scheduled' && new Date(row.publish_at)<=now() && (!row.lodge || (row.field_released_at && new Date(row.field_released_at)<=now())));
 };
 const lodgeOpen = () => due().some(row=>row.lodge);
@@ -143,10 +147,15 @@ const percent = value => Math.max(0,Math.min(100,Number(value)||0));
 const productionPercent = child => child.production_percent ?? Math.round(Object.keys(stages).reduce((sum,key)=>sum+child[key],0)/5);
 const profileName = id => id==='snowflake' ? 'Snowflake' : 'Dash';
 const operationsData = () => app.data.operations || [];
+const operationLabel = label => ({
+  'Gifts wrapped':'Gifts packed','Gifts awaiting wrapping':'Gifts awaiting packing','Wrapping stations online':'Packing stations online'
+})[label]||label;
+const listChoices={unknown:'Awaiting update',waiting:'Waiting on list',received:'List received',overdue:'Waiting on list · OVERDUE'};
 const op = label => operationsData().find(row=>row.label===label)?.value;
 const formatCount = value => Number(value).toLocaleString('en-US');
 const isIncident = row => row.kind==='Incident'||row.kind==='Alert';
-const isOpen = row => isIncident(row) && /^(open|active|monitoring|investigating)$/i.test(row.investigation);
+const isOpen = row => isIncident(row) && /^(open|active|monitoring|investigating)$/i.test(row.investigation) &&
+  (!['FW26-PIP','FW26-CAKE'].includes(row.case_no)||!due().some(post=>post.case_no==='FW26-ALUMNI'&&!post.archived));
 const meterMarkup = (label,value) => '<progress aria-label="'+safe(label)+'" value="'+percent(value)+'" max="100"></progress>';
 function metrics(area,rows=due()) {
   const day=seasonDay();
@@ -163,7 +172,7 @@ function metrics(area,rows=due()) {
       ['Reindeer readiness',Math.min(100,79+day)+'%'],['Christmas magic reserves',Math.min(100,65+day*2)+'%']
     ]
   };
-  return metricsByArea[area].map(([label,value])=>[label,op(label)?.trim()||value]);
+  return metricsByArea[area].map(([label,value])=>[operationLabel(label),op(label)?.trim()||value]);
 }
 function metricTable(area) {
   return '<div class="metric-grid">'+metrics(area).map(([label,value])=>'<div><span>'+safe(label)+'</span><strong>'+safe(value)+'</strong>'+
@@ -180,17 +189,148 @@ function quickPost(row,excerpt=false) {
 }
 function elfProfiles(expanded=false) {
   return '<div class="elf-grid">'+(app.data.elf_profiles||[]).map(({id,stats})=>{
-    const mentioned=due().find(row=>!row.archived && isIncident(row) && new RegExp('\\b'+profileName(id)+'\\b','i').test(row.title+' '+row.body));
+    const mentioned=due().find(row=>!row.archived && isIncident(row) && !/^FW26-/.test(row.case_no||'') && new RegExp('\\b'+profileName(id)+'\\b','i').test(row.title+' '+row.body));
     const featured=['hours','overtime','pay','cocoa','investigations','pto','approved','denied','recognition'];
     const value=key=>safe(stats[key]);
     return '<article class="elf-profile">'+
     '<div class="elf-portrait '+id+'" role="img" aria-label="Portrait of '+profileName(id)+'"></div><div class="elf-info">'+
-    '<span class="tag">'+safe(stats.employee)+'</span><h3>'+profileName(id)+'</h3><p>'+safe(stats.title)+'</p><p class="duty">'+safe(stats.duty)+'</p>'+
+    '<span class="tag">'+safe(stats.employee)+'</span><h3>'+profileName(id)+'</h3>'+(expanded?elfPersonal(id):'')+'<p>'+safe(stats.title)+'</p><p class="duty">'+safe(stats.duty)+'</p>'+
     '<p>'+safe(stats.activity)+'</p><dl class="crew-stats">'+featured.map(key=>'<div><dt>'+elfFields[key]+'</dt><dd>'+value(key)+'</dd></div>').join('')+'</dl><details '+(expanded?'open':'')+'><summary>Personnel record</summary><dl>'+
     Object.entries(elfFields).filter(([key])=>!['employee','title','duty','activity',...featured].includes(key)).map(([key,label])=>'<div><dt>'+label+'</dt><dd>'+safe(stats[key])+'</dd></div>').join('')+
-    '</dl></details>'+(mentioned?quickPost(mentioned):'')+'</div></article>';
+    '</dl></details>'+(expanded?elfQualifications(id)+elfActivity(id):'')+(mentioned?quickPost(mentioned):'')+'</div></article>';
   }).join('')+'</div>';
 }
+const academyStages=[
+  ['5–24','Little Sprouts Academy','Practice kindness, winter safety, and the fine art of sharing a glue stick.'],
+  ['25–49','North Pole Preparatory School','Build foundations in Arctic navigation, workshop teamwork, and Christmas traditions.'],
+  ['50–79','North Pole Academy of Christmas Magic','Learn flight, enchantment, and how to handle Christmas magic responsibly.'],
+  ['80–99','Professional Specialization and Apprenticeship','Work alongside a mentor and explore careers suited to your talents.'],
+  ['100–109','Scout Elf Field Training','Future Scouts practice household navigation, complete supervised visits, and demonstrate magical competency.'],
+  ['110+','Eligible for Certified Scout Elf Status','Certification requires completed training and Santa’s approval. A permanent household assignment follows authorization.']
+];
+const academyCareers=['Scout Elf Operations','Toy Design and Manufacturing','Reindeer Care and Training','Sleigh Engineering','Christmas Magic and Enchantment','North Pole Bakery and Confectionery','Correspondence and Postal Services','Christmas Light Engineering','North Pole Safety and Compliance','Christmas Education and Training'];
+const academyGrades=[
+  ['Advanced Arctic Flight','A+','A+'],['Household Navigation','A','A'],['Stealth and Concealment','A+','A+'],
+  ['Extended Stillness','A+','C-'],['Christmas Magic Management','A+','A'],['Human Customs and Traditions','A','B+'],
+  ['Kindness and Compassion','A+','A+'],['Creative Surprise Planning','A','A+'],['Emergency Magic Recovery','A+','B'],
+  ['Official Report Writing','A+','C'],['Workshop Health and Safety','A+','D'],['Mischief Management','A-','Under Review'],
+  ['Candy Cane Ethics','A+','B-']
+];
+const frostwickRecords={
+  snowflake:{full:'Snowflake Noelle Frostwick',birthday:'March 14, 1899',age:127,training:1999,certified:2009,experience:17,distinction:'With Honors',
+    specialty:'Household Operations and Christmas Magic',favorites:'Peppermint cocoa, frosted pinecones, and handwritten letters',hobbies:'Ice carving, star charts, and designing tiny reading nooks',
+    notes:'Practices her sneeze recovery before stillness assessments. Sometimes labels the label maker.',
+    issuer:'SF'},
+  dash:{full:'Dash Nicholas Frostwick',birthday:'September 9, 1902',age:124,training:2002,certified:2012,experience:14,distinction:'Conditional Clearance',
+    specialty:'Creative Field Operations',favorites:'Toasted marshmallows, toy trains, and cinnamon cocoa',hobbies:'Tinkering with wind-up toys, sled racing, and sketching inventions',
+    notes:'Passed a mandatory safety retest before certification. Mischief Management received a conditional exemption. Annual Workshop Safety Refresher required.',
+    issuer:'DF'}
+};
+const frostwickFamily=[
+  ['holly','Holly','Mother',264,'Keeps the family recipe book and always sends a letter with practical advice and a little love.'],
+  ['bernard','Bernard','Father',287,'Works in sleigh engineering. He saves his best workshop stories for the breakfast table.'],
+  ['juniper','Juniper','Eldest sibling',138,'Designed the family’s reusable gift tags. She can turn nearly any scrap of paper into a keepsake.'],
+  ['everett','Everett','Second eldest',131,'Works with reindeer and keeps the breakfast seating chart. Calm enough to settle an argument over the last cinnamon roll.'],
+  ['snowflake','Snowflake','Third eldest',127,'Scout Elf specializing in Household Operations and Christmas Magic. Brings a pocket notebook to family breakfast.'],
+  ['dash','Dash','Fourth eldest',124,'Scout Elf specializing in Creative Field Operations. Can turn breakfast conversation into an invention pitch.'],
+  ['merry','Merry','Fifth eldest',113,'Practices pastry piping at the North Pole bakery and brings a tin of imperfect but delicious cookies home.'],
+  ['clover','Clover','Sixth eldest',94,'Apprentices in Christmas Light Engineering. Loves finding a warm light for the darkest winter windows.'],
+  ['pip','Pip','Seventh eldest',67,'Toy-building student and enthusiastic diagram collector. If he asks about spare marshmallows, ask what he is building first.'],
+  ['tinsel','Tinsel','Youngest sibling',49,'Considering Scout Elf training or bakery. Asks excellent questions and always saves a seat for someone.']
+];
+const academyFaq=[
+ ['How old are Scout Elves?','At North Pole HQ, elves become eligible for certification at 110. Snowflake is 127 and Dash is 124 as of December 2026.'],
+ ['How do elves become Scout Elves?','They complete specialized classes, supervised household assignments and a magic assessment, then get Santa’s approval.'],
+ ['Do all elves attend school?','In our North Pole, young elves start school at five. Later they can choose different apprenticeships and careers.'],
+ ['How do elves receive their Christmas magic?','In the Scout Elf story, a family gives its adopted Scout Elf a name. That is when the elf receives the Christmas magic that helps them fly.'],
+ ['How do elves travel to the North Pole?','Christmas magic lets Scout Elves fly to the North Pole at night. Arctic flight training covers navigation when the clouds hide the stars.'],
+ ['How do elves get assigned to families?','At HQ, Santa and Field Operations look for a good match, then authorize the assignment after supervised training.'],
+ ['Can siblings be assigned to the same household?','Yes. Snowflake and Dash have shared their household assignment since 2019. They take turns holding the clipboard.'],
+ ['What do elves do after Christmas?','Most Scout Elves return to the North Pole on Christmas Eve. At HQ they take leave, see family, and help prepare for the next season.'],
+ ['Do elves get paid?','At HQ, payday is counted in candy canes. Payroll prefers that employees wait until after the count to eat them.'],
+ ['Do elves have weekends and vacations?','Yes. Off-season schedules have weekends and leave days. Holiday shifts rotate so someone can still answer Santa’s mail.'],
+ ['Can elves get sick?','Sometimes even elves need rest, warm soup, and a check-in with the North Pole infirmary. Another agent covers the shift.'],
+ ['Can elves retire?','Yes. Retired Scouts can rest, travel, or mentor trainees when they feel like sharing a few snowy stories.'],
+ ['Do elves have pets?','Yes. Many elves care for pets. The Scout Elf stories also feature special Elf Pets that help Santa in their own ways.'],
+ ['What happens if an elf breaks a North Pole rule?','Safety checks what happened, helps the elf make it right, and may assign practice or a temporary restriction.'],
+ ['What happens if an elf needs additional training?','They work with a mentor and can retake the assessment. Dash passed a safety retest before earning his license.'],
+ ['How do elves learn about human family traditions?','They take Human Customs and Traditions, listen to families, and practice respecting the ways each household celebrates.'],
+ ['Can elves visit other countries?','Yes. Scout Elves visit families around the world. HQ flight school teaches route planning and cultural customs.'],
+ ['How do elves communicate with Santa?','In the Scout Elf story they report to Santa at the North Pole at night. HQ also uses written dispatches for official records.']
+];
+function academyDetails(title,body,classes='') {
+  return '<details class="academy-fold '+classes+'"><summary>'+title+'</summary><div class="academy-content">'+body+'</div></details>';
+}
+function academyTable(headers,rows) {
+  return '<div class="academy-table"><table><thead><tr>'+headers.map(x=>'<th scope="col">'+safe(x)+'</th>').join('')+
+    '</tr></thead><tbody>'+rows.map(row=>'<tr><th scope="row">'+safe(row[0])+'</th>'+row.slice(1).map(x=>'<td>'+safe(x)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+}
+function elfActivity(id) {
+  const posts=due().filter(row=>!row.archived && /^FW26-/.test(row.case_no||''));
+  const by=(suffix)=>posts.find(row=>row.case_no==='FW26-'+suffix);
+  const relevant=id==='snowflake'?['MOM','SWAP','TINSEL','STILL','ALUMNI','LEAVE']:['MOM','SAFETY','PIP','DAD','CAKE','STILL','SWAP','TINSEL','ALUMNI','LEAVE'];
+  const statuses=[];
+  if(id==='dash'&&by('SAFETY')) statuses.push(by('ALUMNI')?'Safety refresher complete · 2 training hours logged':'Safety refresher outstanding');
+  if(id==='snowflake'&&by('SAFETY')) statuses.push('Safety refresher completed ahead of schedule');
+  if(id==='dash'&&by('PIP')) statuses.push(by('ALUMNI')?'Toy Engineering investigation closed':'Toy Engineering investigation open');
+  if(id==='dash'&&by('CAKE')) statuses.push(by('ALUMNI')?'Historical fruitcake review closed':'Historical fruitcake review open');
+  if(by('ALUMNI')) statuses.push(id==='snowflake'?'Alumni recognition · Outstanding professional service':'Alumni recognition · Creative problem-solving');
+  if(by('LEAVE')) statuses.push('Post-Christmas leave approved · December 26');
+  return (statuses.length?'<ul class="academy-status">'+statuses.map(x=>'<li>'+safe(x)+'</li>').join('')+'</ul>':'')+
+    (posts.some(row=>relevant.includes(row.case_no.slice(5)))?academyDetails('Correspondence and activity history',posts.filter(row=>relevant.includes(row.case_no.slice(5))).map(row=>quickPost(row)).join('')):'');
+}
+function academyCredentials(id,record) {
+  const docs=[
+    ['Scout Elf identification and license','LIC','Active and in good standing since '+record.certified,'Santa Claus'],
+    ['Academy graduation certificate','GRD','Graduation distinction: '+record.distinction,'North Pole Academy Registrar'],
+    ['Arctic Flight Certification','FLT','Advanced Arctic Flight · A+','Chief Arctic Flight Instructor'],
+    ['Christmas Magic Handling Certification','MAG','Authorized to handle Christmas magic on field assignments','Christmas Magic Board'],
+    ['Household Assignment Authorization','HHA','Joint household assignment established in 2019','Santa Claus'],
+    ['Professional training transcript','TRN',record.specialty,'North Pole Academy Registrar']
+  ];
+  return '<div class="credential-grid">'+docs.map(([title,code,body,sign])=>academyDetails(safe(title),
+    '<article class="credential-doc"><span class="credential-seal" aria-hidden="true">✦<br>NP</span><span class="credential-number">NP-'+record.issuer+'-'+code+'-'+record.certified+'</span>'+
+    '<h4>'+safe(record.full)+'</h4><p>'+safe(body)+'</p>'+
+    (code==='TRN'?academyTable(['Course','Grade'],academyGrades.map(row=>[row[0],row[id==='snowflake'?1:2]])):'')+
+    '<p class="credential-signature">'+safe(sign)+'</p></article>','credential-fold')).join('')+'</div>';
+}
+function elfPersonal(id) {
+  const r=frostwickRecords[id];
+  const personality=id==='snowflake'?'Thoughtful, observant and quietly funny':'Inventive, affectionate and always ready to test an idea';
+  const fun=id==='snowflake'?'Practices her sneeze recovery before stillness assessments. Sometimes labels the label maker.':'Sketches his inventions before asking whether the parts are available. His turbocharged cocoa dispenser is still on paper.';
+  return '<div class="elf-personal"><strong>'+safe(r.full)+'</strong><span>Age '+r.age+' · Born '+safe(r.birthday)+'</span>'+
+    academyDetails('Explore personal profile',academyTable(['Personal detail','From the family album'],[
+      ['Parents','Holly and Bernard Frostwick'],['Personality',personality],['Favorites',r.favorites],['Hobbies',r.hobbies],['Fun facts',fun]
+    ]))+'</div>';
+}
+function elfQualifications(id) {
+  const r=frostwickRecords[id];
+  return academyDetails('Training, licenses &amp; credentials',academyTable(['Service record','Details'],[
+    ['Scout Elf training began',r.training],['Certified Scout Elf',r.certified],['Graduation distinction',r.distinction],['Field experience in 2026',r.experience+' years'],
+    ['Specialization',r.specialty],['Household assignment established','2019'],['Certification status','Active and in good standing']
+  ])+'<p>'+safe(r.notes)+'</p>'+academyCredentials(id,r),'elf-qualifications');
+}
+function frostwickAlbum() {
+  const card=([id,name,relationship,age,note])=>'<details class="frostwick-member"><summary><span class="frostwick-portrait frostwick-'+id+'" role="img" aria-label="'+safe(name)+' portrait"></span>'+
+    '<strong>'+safe(name)+' Frostwick</strong><span>'+safe(relationship)+' · '+age+' elf years'+'</span></summary><p>'+safe(note)+'</p></details>';
+  return '<section class="frostwick-album" aria-labelledby="frostwick-heading"><header><span class="frostwick-crest" role="img" aria-label="Frostwick crest, evergreen beneath a star"></span>'+
+    '<div><h2 id="frostwick-heading">Meet the Frostwicks</h2><p class="frostwick-motto">“Keep a light in the window.”</p><p>From Lantern Hollow, North Pole</p></div></header>'+
+    '<div class="frostwick-tree"><h3>Holly &amp; Bernard</h3><div class="frostwick-parents">'+frostwickFamily.slice(0,2).map(card).join('')+'</div>'+
+    '<h3>Their eight children</h3><div class="frostwick-children">'+frostwickFamily.slice(2).map(card).join('')+'</div></div>'+
+    '<div class="frostwick-keepsakes"><figure><span class="frostwick-portrait frostwick-flurry" role="img" aria-label="Flurry the white snow hare"></span><figcaption>Flurry · Family snow hare</figcaption></figure>'+
+    '<span class="frostwick-cottage" role="img" aria-label="Frostwick family cottage in the snow"></span><div><h3>A light in Lantern Hollow</h3><p>The Frostwicks have welcomed winter from the same little cottage for generations. Holly keeps the recipes in a flour-dusted notebook, and Bernard lights the window lantern for anyone coming home through the snow.</p>'+
+    '<p>Every December 26, all eight siblings gather for Christmas breakfast. There’s cinnamon toast, an annual sibling gift exchange, and a place under the bench where Flurry waits for a stray oat.</p></div></div></section>';
+}
+function elfAcademy() {
+  const stages=academyStages.map(([age,stage,description])=>academyDetails('Age '+age+' · '+safe(stage),'<p>'+safe(description)+'</p>')).join('');
+  return '<section class="academy" aria-label="Scout Elf Academy and Field Agent Program"><div class="academy-hero"><span class="tag">Office of Scout Elf Training</span><h2>Scout Elf Academy &amp; Field Agent Program</h2></div>'+
+    academyDetails('Explore the education path',stages)+
+    academyDetails('Explore North Pole careers','<p>Elves choose paths based on their interests and talents. Scout Elf service is one of many options.</p><ul class="academy-careers">'+academyCareers.map(x=>'<li>'+safe(x)+'</li>').join('')+'</ul>')+
+    academyDetails('Scout Elf training requirements','<p>Future Scouts complete specialized classes, supervised field assignments and a magical competency assessment. Santa approves certification and authorizes permanent household placements.</p>')+
+    academyDetails('Scout Elf frequently asked questions',academyFaq.map(([q,a])=>academyDetails(safe(q),'<p>'+safe(a)+'</p>')).join('')+
+      '<p class="academy-source">The naming, nightly flights, and Christmas Eve return draw on <a href="https://elfontheshelf.co.uk/faq/" target="_blank" rel="noopener noreferrer">The Elf on the Shelf story</a>. The academy, family registry, and training records are North Pole HQ lore.</p>')+'</section>';
+}
+
 function missionButton(row) {
   if(row.completed || !familyCanWrite()) return '';
   return '<button class="button" data-mission-done="'+row.id+'">Mark complete</button>';
@@ -213,6 +353,7 @@ function familyRecord(row,index) {
     '<div class="pass-seal"><span class="tag">Nice List</span><strong>'+safe(niceStatus(row.nice))+'</strong></div>'+
     '<div class="pass-prep"><strong class="pass-gauge" style="--reading:'+percent(progress)+'%" aria-label="'+progress+' percent">'+progress+'%</strong>'+
     '<div><span class="tag">Gift Prep</span><span>'+safe(row.stage)+'</span></div></div>'+
+    (row.christmas_list_status&&row.christmas_list_status!=='unknown'?'<span class="pass-award list-receipt '+(row.christmas_list_status==='overdue'?'list-overdue':'')+'">'+safe(listChoices[row.christmas_list_status])+'</span>':'')+
     (badgeFor(row)?'<span class="pass-award">'+safe(badgeFor(row))+'</span>':'')+
     '<details class="pass-report"><summary>Elf Field Report <small>'+reportDate+'</small></summary>'+
     (row.observation?'<p>'+safe(row.observation)+'</p>':'<p>Snowflake and Dash’s first note will appear here.</p>')+(row.recognition?'<p class="recognition">'+safe(row.recognition)+'</p>':'')+'</details></article>';
@@ -304,7 +445,7 @@ function hero() {
     ? familyPanel+missionPanel+mailPanel+elfPanel+metricsPanel+dispatchPanel
     : '<div class="briefing-main">'+familyPanel+elfPanel+metricsPanel+'</div><aside class="briefing-wire" aria-label="Daily briefing">'+missionPanel+mailPanel+dispatchPanel+'</aside>';
   return '<section class="hero command-hero"><div class="hero-copy"><span class="eyebrow">SANTA’S OPERATIONS NETWORK</span><h1>North Pole <em>Headquarters</em></h1><p>'+safe(assignment)+'</p></div>'+
-    '<div class="station"><span class="signal">'+(app.error?'Connection interrupted':linked?(app.familyPreview?'Simulation linked':'North Pole connected'):'Activation pending')+'</span>'+
+    '<div class="station"><span class="signal">'+(app.error?'Connection interrupted':linked?(preview||app.familyPreview?'Simulation linked':'North Pole connected'):'Activation pending')+'</span>'+
     '<time id="hq-time"></time><strong id="countdown" aria-label="Christmas countdown"></strong></div></section>'+
     '<div class="wrap command-wrap"><div class="command-summary">'+brief('Elf monitoring',linked?(op('Monitoring')||'Active'):'Awaiting activation')+
     brief('Nice List',nice)+brief('Gift production',total+'%',total)+brief('Open incidents',open.length)+brief('Unread dispatches',unread)+brief('Sleigh readiness',sleigh,parseInt(sleigh,10))+'</div>'+
@@ -313,14 +454,14 @@ function hero() {
 }
 function operations(area,title) {
   const rows=(app.data.operations||[]).filter(row=>row.area===area&&row.value);
-  return '<section class="ops"><h2>'+title+'</h2><dl>'+rows.map(row=>'<div><dt>'+safe(row.label)+'</dt><dd>'+safe(row.value)+'</dd></div>').join('')+'</dl></section>';
+  return '<section class="ops"><h2>'+title+'</h2><dl>'+rows.map(row=>'<div><dt>'+safe(operationLabel(row.label))+'</dt><dd>'+safe(row.value)+'</dd></div>').join('')+'</dl></section>';
 }
 function pageBody(current) {
   const rows=due();
   if (current==='dispatch') {
     return heading('Incoming correspondence','Dispatch Room','Letters, workplace memos, and reports from the night shift.')+
     '<div class="hero-small panorama" role="img" aria-label="Lantern-lit North Pole mail and telegraph room" style="--picture:var(--dispatch)"></div><div class="toolbar" aria-label="Filter transmissions">'+['All',...Object.keys(kinds)].map(key=>'<button class="quiet '+(key===app.filter?'active':'')+'" aria-pressed="'+(key===app.filter)+'" data-filter="'+key+'">'+(kinds[key]||'All transmissions')+'</button>').join('')+'</div>'+
-    ledger(rows.filter(row=>!row.archived&&(app.filter==='All'||row.kind===app.filter)));
+    guardianInvitation()+ledger(rows.filter(row=>!row.archived&&(app.filter==='All'||row.kind===app.filter)));
   }
   if (current==='mission') {
     const missions=rows.filter(row=>row.kind==='Mission'&&!row.archived);
@@ -335,7 +476,7 @@ function pageBody(current) {
     metricTable('Workshop')+operations('Workshop','Production floor');
   }
   if (current==='personnel') return heading('Elf Resource Management','Elf Personnel','Timecards, payroll, PTO, and cocoa allocations.')+
-    '<div class="elf-joint" role="img" aria-label="Elf siblings Dash and Snowflake" style="--picture:var(--elves)"></div>'+elfProfiles(true);
+    '<div class="elf-joint" role="img" aria-label="Elf siblings Dash and Snowflake" style="--picture:var(--elves)"></div>'+elfProfiles(true)+frostwickAlbum()+elfAcademy();
   if (current==='sleigh') return heading('Reindeer Logistics','Sleigh Operations','Flight, cargo, and delivery readiness.')+
     '<div class="hero-small panorama" role="img" aria-label="Santa’s sleigh and reindeer on a snowy runway" style="--picture:var(--sleigh)"></div>'+santaTracker()+metricTable('Sleigh')+operations('Sleigh','Flight board')+ledger(rows.filter(row=>!row.archived && /sleigh|reindeer|runway|harness/i.test(row.title)));
   if (current==='archive') return heading('Records office','Archive','Browse released correspondence and incident reports.')+ledger(rows.filter(row=>row.archived||inputDate(row.publish_at).slice(0,10)<inputDate(now()).slice(0,10)));
@@ -376,14 +517,15 @@ function office() {
     (!filters.kind||filters.kind===row.kind) && (!filters.department||filters.department===row.department) &&
     (!filters.state||(filters.state==='Archived'?row.archived:filters.state===publishingState(row))));
   return heading('Restricted to parents','Operations Office','Manage releases and review what the family sees at any point in the season.')+
+    (preview?'<p>Standalone UAT · Changes are saved in this browser.</p>':'')+
     '<div class="toolbar"><button class="quiet" data-leave-office>Return to North Pole HQ</button>'+
-    '<button class="quiet" data-change-pin>Change clearance PIN</button>'+'</div><div class="toolbar"><button class="button" data-edit="new">Write transmission</button>'+
+    (preview?'<button class="quiet" data-reset-preview>Reset Preview Data</button>':'<button class="quiet" data-change-pin>Change clearance PIN</button>')+'</div><div class="toolbar"><button class="button" data-edit="new">Write transmission</button>'+
     ['Santa','Elf note','Incident'].map(kind=>'<button class="quiet" data-create-kind="'+kind+'">New '+kind.toLowerCase()+'</button>').join('')+
-    '<button class="quiet" data-family-preview>Preview as family</button><button class="quiet" data-inbox>Postal inbox · '+(app.data.santa_mail||[]).length+'</button></div>'+
+    '<button class="quiet" data-family-preview>Preview as family</button><button class="quiet" data-inbox>Postal inbox · '+(app.data.santa_mail||[]).length+'</button><button class="quiet" data-private-mailbox>Private parent mailbox</button><button class="quiet" data-gift-notes>Gift coordination</button></div>'+
     '<div class="toolbar"><button class="button" data-nightly>Edit all three observations</button>'+children().map(child=>'<button class="quiet" data-track="'+safe(child)+'">Edit '+safe(child)+'’s record</button>').join('')+
     (app.data.elf_profiles||[]).map(({id})=>'<button class="quiet" data-elf="'+id+'">Edit '+profileName(id)+'</button>').join('')+'</div>'+
     (all().some(row=>row.lodge)?'<details class="ops"><summary>Private field release controls</summary><p>Release eligible field posts after you choose to reveal them. Future release dates still apply.</p><div class="toolbar"><button class="quiet" data-field-release="yes">Authorize field release</button><button class="quiet" data-field-release="no">Close field release</button></div></details>':'')+
-    '<details class="ops"><summary>Household, workshop and sleigh controls</summary><div class="toolbar">'+operationsData().filter(row=>row.area!=='Personnel'&&row.label!=='Dangerous conditions').map(row=>'<button class="quiet" data-operation="'+safe(row.label)+'">'+safe(householdStatuses[row.label]?.label||row.label)+'</button>').join('')+'</div></details>'+
+    '<details class="ops"><summary>Household, workshop and sleigh controls</summary><div class="toolbar">'+operationsData().filter(row=>row.area!=='Personnel'&&row.label!=='Dangerous conditions').map(row=>'<button class="quiet" data-operation="'+safe(row.label)+'">'+safe(householdStatuses[row.label]?.label||operationLabel(row.label))+'</button>').join('')+'</div></details>'+
     '<div class="section-head"><h2>Release calendar</h2><span class="tag">'+safe(month)+'</span></div>'+
     '<div class="office-filters">'+field('Filter by date','<input data-office-filter="date" type="date" value="'+safe(filters.date)+'">')+
     field('Content type','<select data-office-filter="kind">'+options(Object.keys(kinds),filters.kind)+'</select>')+
@@ -408,7 +550,7 @@ function render() {
   const nav={...pages};
   if (!lodgeOpen()) delete nav.lodge;
   $('#nav').innerHTML=Object.entries(nav).map(([id,name])=>'<a href="#'+id+'"'+(id===current?' aria-current="page"':'')+'>'+name+(id==='dispatch'&&app.role&&due().some(row=>!row.archived&&!app.read[row.id])?' <span class="unread-dot" aria-label="Unread dispatches"></span>':'')+'</a>').join('');
-  $('#account').textContent=app.session?'Account':'Family sign-in';
+  $('#account').textContent=preview?'Post access':app.session?'Account':'Family sign-in';
   if (app.busy) { main.innerHTML='<div class="wrap"><p role="status">Connecting to the North Pole post…</p></div>'; return; }
   if (!app.role) {
     main.innerHTML='<section class="hero"><div class="hero-copy"><span class="eyebrow">Private family correspondence</span><h1>North Pole<br><em>Headquarters</em></h1>'+
@@ -416,7 +558,7 @@ function render() {
       (app.db?'<button class="button" data-account>'+ (app.session?'Manage account':'Sign in')+'</button>':'')+'</div></section>';
     return;
   }
-  const controls=(app.familyPreview)?'<div class="preview-controls"><span class="tag">'+'Viewing as family'+'</span><label>Story clock (EST) <input id="story-clock" type="datetime-local" value="'+safe(app.clock)+'" required></label>'+
+  const controls=(preview||app.familyPreview)?'<div class="preview-controls"><span class="tag">'+(app.familyPreview?'Viewing as family':'Offline preview')+'</span><label>Story clock (EST) <input id="story-clock" type="datetime-local" value="'+safe(app.clock)+'" required></label>'+
     (app.familyPreview?'<button class="quiet" data-exit-preview>Return to parent office</button>':'')+'</div>':'';
   const error=app.error?'<p class="error" role="alert">'+safe(app.error)+'</p>':'';
   main.innerHTML=current==='hq'?(app.familyPreview?'<div class="wrap preview-top">'+controls+'</div>':'')+hero()+(error||controls&&!app.familyPreview?'<div class="wrap">'+(app.familyPreview?'':controls)+error+'</div>':''):'<div class="wrap">'+controls+error+pageBody(current)+'</div>';
@@ -429,10 +571,11 @@ function openPanel(html) {
 }
 function field(label,html) { return '<label class="field">'+label+html+'</label>'; }
 const inactivityMs=15*60*1000;
-const pinLength=6;
+const pinLength=preview?4:6;
 const pinInput=(name)=>'<input name="'+name+'" type="password" inputmode="numeric" autocomplete="off" pattern="[0-9]{'+pinLength+'}" maxlength="'+pinLength+'" required>';
 function clearanceEntry() {
   if(isParent()) {location.hash='office';return;}
+  if(preview) {clearancePin('unlock');return;}
   if(!app.sdk) return;
   openPanel('<span class="tag">North Pole seal</span><h2>Security clearance</h2><form class="stack" id="clearance-auth">'+
     field('Credential email','<input name="email" type="email" autocomplete="username" required>')+
@@ -441,9 +584,20 @@ function clearanceEntry() {
 }
 function clearancePin(mode) {
   openPanel('<span class="tag">North Pole seal</span><h2>Security clearance</h2><form class="stack" id="clearance-pin" data-mode="'+mode+'">'+
-    field(mode==='setup'?'Establish a six-digit clearance PIN':mode==='change'?'Current clearance PIN':'Six-digit clearance PIN',pinInput('pin'))+
+    field(mode==='setup'?'Establish a six-digit clearance PIN':mode==='change'?'Current clearance PIN':preview?'Four-digit clearance PIN':'Six-digit clearance PIN',pinInput('pin'))+
     (mode==='unlock'?'':field(mode==='setup'?'Confirm PIN':'New PIN',pinInput('confirm')))+
     '<button class="button">'+(mode==='change'?'Save PIN':'Continue')+'</button><p class="error" data-error role="alert"></p></form>');
+}
+function previewPin(pin) {
+  const limit=local.get('preview-attempts',{count:0,until:0});
+  if(limit.until>Date.now()) return 'locked';
+  if(pin!==preview.pin) {
+    const count=limit.until?1:limit.count+1;
+    local.set('preview-attempts',{count,until:count>=5?Date.now()+inactivityMs:0});
+    return count>=5?'locked':'denied';
+  }
+  local.remove('preview-attempts');
+  return 'unlocked';
 }
 async function submitClearance(form,data) {
   if(form.id==='clearance-auth') {
@@ -468,7 +622,8 @@ async function submitClearance(form,data) {
   const mode=form.dataset.mode;
   if(mode==='setup'&&data.pin!==data.confirm) throw Error('The PINs do not match.');
   const client=mode==='change'?app.adminClient:app.pendingAdmin;
-  const result=client?checked(await client.rpc(mode==='change'?'hq_change_pin':'hq_unlock',mode==='change'
+  const result=preview?previewPin(data.pin)
+    :client?checked(await client.rpc(mode==='change'?'hq_change_pin':'hq_unlock',mode==='change'
       ?{current_pin:data.pin,new_pin:data.confirm}:{pin:data.pin,establish:mode==='setup'})):'denied';
   if(result==='locked') throw Error('Clearance locked for 15 minutes. Try again later.');
   if(result==='changed') {dialog.close();tell('Clearance PIN changed.');return;}
@@ -477,7 +632,7 @@ async function submitClearance(form,data) {
     if(client) void client.rpc('hq_lock_clearance');
     return;
   }
-  {
+  if(!preview) {
     if(client!==app.pendingAdmin) return;
     app.backgroundFamilySession=app.session;
     app.adminClient=client;
@@ -495,7 +650,7 @@ async function submitClearance(form,data) {
   scheduleClearanceLock();
   dialog.close();
   location.hash='office';
-  await load();
+  if(!preview) await load(); else render();
 }
 let lockTimer,touchAt=0;
 function scheduleClearanceLock() {
@@ -510,7 +665,7 @@ function touchClearance(event) {
   const time=Date.now();
   if(time-app.clearanceAt>=inactivityMs){void leaveOffice();return;}
   app.clearanceAt=time;
-  if(time-touchAt<15000 || !app.adminClient) return;
+  if(preview || time-touchAt<15000 || !app.adminClient) return;
   const client=app.adminClient;
   touchAt=time;
   void client.rpc('hq_touch_clearance').then(result=>{
@@ -519,6 +674,7 @@ function touchClearance(event) {
 }
 async function leaveOffice() {
   clearTimeout(lockTimer);
+  guardianRows=[];
   const client=app.adminClient;
   app.adminClient=null;
   if(app.familyPreview) app.clock=app.beforeFamilyPreview;
@@ -526,6 +682,7 @@ async function leaveOffice() {
   app.clearanceAt=0;
   if(dialog.open) dialog.close();
   location.hash='hq';
+  if(preview){app.role='family';render();return;}
   if(!client)return;
   ++revision;
   app.data={};
@@ -539,21 +696,194 @@ async function leaveOffice() {
   await client.auth.signOut({scope:'local'}).catch(()=>{});
 }
 function account() {
-  if (app.session) {
+  if (preview) {
+    openPanel('<span class="tag">North Pole Operations</span><h2>Household terminal</h2><p>This terminal is running in preview mode.</p>');
+  } else if (app.session) {
     openPanel('<h2>Post account</h2><p>'+safe(app.session.user.email)+'</p><button class="button" data-logout>Sign out</button><p class="error" data-error role="alert"></p>');
   } else if (app.db) {
     openPanel('<h2>Family sign-in</h2><form class="stack" id="signin">'+field('Email','<input name="email" type="email" autocomplete="username" required>')+field('Password','<input name="password" type="password" autocomplete="current-password" required>')+'<button class="button">Sign in and remember this browser</button><p class="error" data-error role="alert"></p></form>');
   }
 }
+const guardianRecipients=['Santa Claus','Mrs. Claus','Snowflake','Dash','Both Scout Elves'];
+const guardianOptions=value=>guardianRecipients.map(name=>'<option'+(name===value?' selected':'')+'>'+safe(name)+'</option>').join('');
+const guardianError='<p class="error" data-error role="alert"></p>';
+function guardianInvitation() {
+  return '<section class="guardian-invitation" aria-labelledby="guardian-title"><span class="credential-seal" aria-hidden="true">✦<br>NP</span><div><span class="tag">Sealed post · Confidential</span><h2 id="guardian-title">Parent &amp; Guardian Correspondence</h2><p>Parents and guardians have special authorization to communicate directly with Santa and assigned Scout Elves throughout the Christmas season. All parent correspondence is confidential and delivered through the North Pole’s secure postal service.</p></div><button class="button" data-guardian-letter>Send a Parent Letter</button></section>';
+}
+let guardianClient=null;
+let guardianAuthorized=false;
+function clearGuardianAuthorization() {
+  const client=guardianClient;
+  guardianClient=null;
+  guardianAuthorized=false;
+  if(client) void client.auth.signOut({scope:'local'}).catch(()=>{});
+}
+function guardianSignIn() {
+  if(!app.role||app.familyPreview||(!preview&&!app.sdk)) return;
+  clearGuardianAuthorization();
+  openPanel('<span class="tag">North Pole Postal Service · Confidential</span><h2>Parent letter authorization</h2><form class="stack" id="guardian-auth">'+
+    (preview?field('Preview postal PIN',pinInput('pin')):field('Parent email','<input type="email" name="email" autocomplete="username" required>')+
+    field('Passphrase','<input type="password" name="password" autocomplete="current-password" required>'))+
+    '<button class="button">Open sealed stationery</button>'+guardianError+'</form>');
+}
+function guardianCompose() {
+  openPanel('<span class="tag">North Pole Postal Service · Confidential</span><h2>Send a Parent Letter</h2><form class="stack" id="guardian-send">'+
+    field('To','<select name="recipient">'+guardianOptions('Santa Claus')+'</select>')+
+    field('Subject','<input name="subject" maxlength="160" required>')+
+    field('Message','<textarea name="body" maxlength="4000" required></textarea>')+
+    '<button class="button">Seal and send letter</button>'+guardianError+'</form>');
+}
+const guardianTabs=['Inbox','Sent','Drafts','History','Archive'];
+let guardianRows=[];
+function guardianPreviewRows() {
+  const stored=local.get('guardian-mail',[]);
+  const seen=new Set(stored.map(row=>row.id));
+  return [...stored,...preview.guardianSeed.filter(row=>!seen.has(row.id))];
+}
+async function refreshGuardian() {
+  if(!isParent()) throw Error('Clearance required.');
+  const officeClient=app.adminClient;
+  const rows=preview?guardianPreviewRows():checked(await officeClient.from('guardian_mail').select('*').order('created_at',{ascending:false}));
+  if(!isParent()||officeClient!==app.adminClient) throw Error('Postal clearance expired.');
+  guardianRows=rows;
+}
+function guardianStore(row,id) {
+  if(!isParent()) throw Error('Clearance required.');
+  if(!preview) {
+    const table=app.adminClient.from('guardian_mail');
+    return id?table.update(row).eq('id',id).select('id').single().then(checked):table.insert(row).then(checked);
+  }
+  const previous=guardianPreviewRows().find(item=>item.id===id);
+  local.set('guardian-mail',[...local.get('guardian-mail',[]).filter(item=>item.id!==id),
+    {id:crypto.randomUUID(),created_at:now().toISOString(),archived:false,...previous,...row}]);
+}
+function guardianMailbox(tab='Inbox') {
+  if(!isParent()) return;
+  const past=row=>row.publish_at&&new Date(row.publish_at)<=now();
+  const available=guardianRows.filter(row=>!row.seed_key||past(row));
+  const unread=available.filter(row=>row.direction==='inbox'&&past(row)&&!row.read_at&&!row.archived).length;
+  const shown=available.filter(row=>tab==='Archive'?row.archived:!row.archived&&(
+    tab==='History'||(tab==='Inbox'&&row.direction==='inbox'&&past(row))||
+    (tab==='Sent'&&row.direction==='sent')||(tab==='Drafts'&&row.direction==='inbox'&&!past(row))))
+    .sort((a,b)=>new Date(b.publish_at||b.created_at)-new Date(a.publish_at||a.created_at));
+  openPanel('<span class="tag">Restricted · Sealed post</span><h2>Private parent mailbox</h2><div class="toolbar">'+guardianTabs.map(name=>
+    '<button class="quiet" aria-pressed="'+(tab===name)+'" data-guardian-tab="'+name+'">'+name+(name==='Inbox'&&unread?' · '+unread+' unread':'')+'</button>').join('')+
+    '</div><div class="toolbar"><button class="button" data-guardian-compose="private">Write private response</button><button class="quiet" data-guardian-compose="family">Write separate family response</button></div>'+
+    (shown.length?shown.map(row=>'<article class="letter postal-thread"><span class="tag">'+(row.direction==='sent'?'To ':'From ')+safe(row.correspondent)+' · '+
+      (past(row)?postalStamp(row.publish_at):row.publish_at?'Scheduled · '+postalStamp(row.publish_at):'Draft')+
+      (row.direction==='inbox'&&past(row)&&!row.read_at?' · Unread':'')+'</span><h3>'+safe(row.subject)+'</h3><p class="guardian-body">'+safe(row.body)+'</p><div class="toolbar">'+
+      (row.direction==='inbox'&&!past(row)?'<button class="quiet" data-guardian-compose="private" data-draft="'+safe(row.id)+'">Edit draft</button>':'')+
+      (row.direction==='inbox'&&past(row)&&!row.read_at?'<button class="quiet" data-guardian-mark="'+safe(row.id)+'">Mark read</button>':'')+
+      (row.direction==='sent'?'<button class="quiet" data-guardian-compose="private" data-thread="'+safe(row.id)+'">Reply privately</button>':'')+
+      '<button class="quiet" data-guardian-archive="'+safe(row.id)+'" data-guardian-return="'+safe(tab)+'">'+(row.archived?'Restore':'Archive')+'</button></div></article>').join(''):'<p>No letters in this folder.</p>'));
+}
+function guardianResponse(mode,draftId,threadId) {
+  if(!isParent()) return;
+  const family=mode==='family';
+  const draft=guardianRows.find(row=>row.id===draftId&&row.direction==='inbox'&&!row.seed_key);
+  const thread=guardianRows.find(row=>row.id===threadId&&row.direction==='sent');
+  openPanel('<span class="tag">'+(family?'Family dispatch':'Confidential post')+'</span><h2>'+(family?'Write separate family response':'Write private response')+'</h2>'+
+    '<p>'+(family?'Write a new letter for the selected children. Everyone using the shared family account can read it after release.':'Only the authorized parent mailbox can read this letter.')+'</p><form id="guardian-response" class="stack" data-mode="'+mode+'" data-id="'+safe(draft?.id)+'" data-thread="'+safe(thread?.id||draft?.reply_to)+'">'+
+    field('From','<select name="author">'+guardianOptions(draft?.correspondent||thread?.correspondent||'Santa Claus')+'</select>')+
+    (family?'<fieldset><legend>Address to</legend>'+children().map(child=>'<label><input type="checkbox" name="children" value="'+safe(child)+'"> '+safe(child)+'</label> ').join('')+'</fieldset>':'')+
+    field('Subject','<input name="subject" maxlength="155" value="'+safe(draft?.subject||'')+'" required>')+
+    field('Message','<textarea name="body" maxlength="4000" required>'+safe(draft?.body||'')+'</textarea>')+
+    field('Release date and time (EST)','<input name="release" type="datetime-local" value="'+inputDate(draft?.publish_at||now())+'">')+
+    '<div class="toolbar">'+(family?'':'<button class="quiet" value="draft">Save draft</button>')+'<button class="quiet" value="schedule">Schedule letter</button><button class="button" value="send">Send now</button></div>'+guardianError+'</form>');
+}
+async function guardianGiftNotes() {
+  if(!isParent()) return;
+  const client=app.adminClient;
+  const row=preview?local.get('guardian-gifts',null):checked(await client.from('guardian_gift_notes').select('*').eq('id',1).maybeSingle());
+  if(!isParent()||client!==app.adminClient) return;
+  openPanel('<span class="tag">Restricted · Gift coordination</span><h2>Gift coordination</h2><p>Christmas lists, gift progress and stages are in the existing family records.</p><div class="toolbar">'+
+    children().map(child=>'<button class="quiet" data-track="'+safe(child)+'">'+safe(child)+'’s gift record</button>').join('')+'</div>'+
+    '<form class="stack" id="guardian-gifts">'+field('Private household delivery traditions','<textarea name="traditions" maxlength="2000">'+safe(row?.traditions)+'</textarea>')+
+    field('Private gift delivery instructions','<textarea name="instructions" maxlength="4000">'+safe(row?.instructions)+'</textarea>')+'<button class="button">Save private notes</button>'+guardianError+'</form>');
+}
+async function submitGuardian(form,data,submitter) {
+  if(form.id==='guardian-auth') {
+    if(preview) {
+      if(previewPin(data.pin)!=='unlocked') throw Error('Postal credentials were not accepted.');
+    } else {
+      const config=window.HQ_CONFIG;
+      const client=app.sdk.createClient(config.url,config.publishableKey,{
+        auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false,storageKey:'north-pole-guardian-post'}
+      });
+      guardianClient=client;
+      try {
+        checked(await client.auth.signInWithPassword({email:data.email.trim(),password:data.password}));
+        if(checked(await client.rpc('hq_clearance_status'))==='denied') throw Error('Postal credentials were not accepted.');
+        if(!dialog.open||!form.isConnected||guardianClient!==client) {
+          await client.auth.signOut({scope:'local'});
+          return;
+        }
+      } catch {
+        if(guardianClient===client) clearGuardianAuthorization();
+        throw Error('Postal credentials were not accepted.');
+      }
+    }
+    guardianAuthorized=true;
+    guardianCompose();
+    return;
+  }
+  if(form.id==='guardian-gifts') {
+    if(!isParent()) throw Error('Clearance required.');
+    const payload={id:1,traditions:data.traditions.trim(),instructions:data.instructions.trim()};
+    if(preview) local.set('guardian-gifts',payload);
+    else checked(await app.adminClient.from('guardian_gift_notes').upsert(payload).select('id').single());
+    dialog.close();
+    tell('Private gift notes saved.');
+    return;
+  }
+  const subject=data.subject.trim(),body=data.body.trim();
+  if(!subject||!body) throw Error('Enter a subject and message.');
+  if(form.id==='guardian-send') {
+    if(!guardianAuthorized||(!preview&&!guardianClient)) throw Error('Postal credentials required.');
+    if(!guardianRecipients.includes(data.recipient)) throw Error('Choose a recipient.');
+    if(preview) {
+      const timestamp=now().toISOString();
+      local.set('guardian-mail',[{id:crypto.randomUUID(),direction:'sent',correspondent:data.recipient,subject,body,created_at:timestamp,publish_at:timestamp},...local.get('guardian-mail',[])]);
+    } else checked(await guardianClient.rpc('send_guardian_letter',{recipient:data.recipient,letter_subject:subject,letter_body:body}));
+    clearGuardianAuthorization();
+    if(dialog.open&&form.isConnected) openPanel('<span class="tag">North Pole Postal Service · Seal intact</span><h2>Delivered to the North Pole</h2><p>Your letter is sealed and has reached the confidential post desk.</p><form method="dialog"><button class="button">Return to Dispatch</button></form>');
+    return;
+  }
+  if(!isParent()) throw Error('Clearance required.');
+  if(!guardianRecipients.includes(data.author)) throw Error('Choose a sender.');
+  const publish_at=submitter?.value==='draft'?null:submitter?.value==='schedule'?toEastern(data.release):now().toISOString();
+  if(form.dataset.mode==='family') {
+    const addressees=new FormData(form).getAll('children').filter(child=>children().includes(child));
+    if(!addressees.length||!publish_at) throw Error('Choose at least one addressee and a release time.');
+    const kind=['Santa Claus','Mrs. Claus'].includes(data.author)?'Santa':'Elf note';
+    const payload={kind,title:subject,body:'To '+addressees.join(', ')+',\n\n'+body+'\n\n'+data.author,signature:data.author,
+      department:'North Pole Postal Service',status:'scheduled',publish_at,lodge:false,archived:false,completed:false};
+    if(preview) {
+      app.data.transmissions.push({...payload,id:Date.now()});
+      local.set('family-post-data',app.data);
+      render();
+    } else {
+      checked(await app.adminClient.from('transmissions').insert(payload));
+      await load();
+    }
+    dialog.close();
+    tell('Family response '+(submitter?.value==='schedule'?'scheduled.':'published.'));
+    return;
+  }
+  await guardianStore({direction:'inbox',correspondent:data.author,subject,body,publish_at,reply_to:form.dataset.thread||null},form.dataset.id||null);
+  await refreshGuardian();
+  guardianMailbox(!publish_at||new Date(publish_at)>now()?'Drafts':'Inbox');
+}
+
 const addressees=['Santa','Snowflake and Dash'];
 const postalOptions = selected => addressees.map(name=>'<option'+(name===selected?' selected':'')+'>'+name+'</option>').join('');
 function visibleLetters() {
   const letters=app.data.santa_mail||[];
-  if(app.role==='parent') return letters.filter(letter=>letter.sender_id===app.backgroundFamilySession?.user.id);
+  if(!preview&&app.role==='parent') return letters.filter(letter=>letter.sender_id===app.backgroundFamilySession?.user.id);
   return letters;
 }
 const releasedReplies = () => (app.data.postal_replies||[]).filter(row=>row.publish_at&&
-  (app.role!=='parent'||new Date(row.publish_at)<=now())&&
+  (app.role!=='parent'&&!preview||new Date(row.publish_at)<=now())&&
   visibleLetters().some(letter=>String(letter.id)===String(row.letter_id)));
 const postalStamp = time => dateFmt.format(new Date(time))+' · '+timeFmt.format(new Date(time))+' EST';
 function santaCompose() {
@@ -626,6 +956,8 @@ function tracking(child) {
   if (!isParent()||!children().includes(child)) return;
   const row=(app.data.family_tracking||[]).find(record=>record.child===child)||{};
   openPanel('<h2>'+safe(child)+'’s record</h2><form class="stack" id="tracking" data-child="'+safe(child)+'">'+
+    field('Christmas list receipt · paperwork only','<select name="christmas_list_status">'+Object.entries(listChoices).map(([key,label])=>
+      '<option value="'+key+'" '+((row.christmas_list_status||'unknown')===key?'selected':'')+'>'+safe(label)+'</option>').join('')+'</select>')+
     field('Nice List status','<input name="nice" maxlength="120" required value="'+safe(row.nice)+'">')+
     field('Gift production stage','<input name="stage" maxlength="120" required value="'+safe(row.stage)+'">')+
     field('Household observation · visible to family','<textarea name="observation" maxlength="2000">'+safe(row.observation)+'</textarea>')+
@@ -647,7 +979,7 @@ function operation(label) {
       '<option value="custom" '+(custom?'selected':'')+'>Custom status</option></select>')+
       field('Custom status','<input name="value" maxlength="120" value="'+safe(custom?current:'')+'">')
     : field('Current value (leave blank to resume automatic metrics where available)','<textarea name="value" maxlength="1000">'+safe(row.value)+'</textarea>');
-  openPanel('<h2>'+safe(preset?.label||label)+'</h2><form class="stack" id="operation" data-label="'+safe(label)+'">'+controls+
+  openPanel('<h2>'+safe(preset?.label||operationLabel(label))+'</h2><form class="stack" id="operation" data-label="'+safe(label)+'">'+controls+
     '<button class="button">Save operational record</button><p class="error" data-error role="alert"></p></form>');
 }
 const mirror = text => text.replace(/E/g,'Ǝ').replace(/e/g,'ǝ');
@@ -659,7 +991,7 @@ function showPost(row) {
     (handwritten?'':'<dl>'+metadata.filter(([,value])=>value).map(([label,value])=>'<div><dt>'+label+'</dt><dd>'+safe(value)+'</dd></div>').join('')+'</dl>')+'</section>');
 }
 function saveClock(value) {
-  app.clock=value; render();
+  app.clock=value; if(!app.familyPreview) local.set('family-post-clock',value); render();
 }
 document.addEventListener('click',async event=>{
   const category=event.target.closest('a[data-category]');
@@ -670,7 +1002,20 @@ document.addEventListener('click',async event=>{
   if (button.id==='account'||open!==undefined) account();
   if (button.hasAttribute('data-clearance')) clearanceEntry();
   if (button.hasAttribute('data-leave-office')) leaveOffice();
-  if (button.hasAttribute('data-change-pin')&&isParent()) clearancePin('change');
+  if (button.hasAttribute('data-change-pin')&&isParent()&&!preview) clearancePin('change');
+  if (preview&&isParent()&&button.hasAttribute('data-reset-preview')) {
+    openPanel('<h2>Reset Preview Data?</h2><p>This restores the sample records and clears your test letters, replies, edits, and story clock in this browser.</p>'+
+     '<button class="button" data-confirm-reset>Reset and return to HQ</button>');
+  }
+  if (preview&&isParent()&&button.hasAttribute('data-confirm-reset')) {
+    for(const key of ['family-post-data','family-post-clock','read','preview-attempts','guardian-mail','guardian-gifts']) local.remove(key);
+    app.data=previewSample();
+    app.read={};
+    app.clock=initialPreviewClock;
+    app.officeFilters=initialOfficeFilters();
+    void leaveOffice();
+    tell('Preview data restored.');
+  }
   if (filter) {
     app.filter=filter; render();
     main.querySelector('[data-filter="'+filter+'"]')?.focus();
@@ -682,6 +1027,21 @@ document.addEventListener('click',async event=>{
   if (edit) editor(edit==='new'?null:Number(edit));
   if (track) tracking(track);
   if (button.dataset.operation) operation(button.dataset.operation);
+  if (button.hasAttribute('data-guardian-letter')) guardianSignIn();
+  if (isParent()) {
+    try {
+      if(button.hasAttribute('data-private-mailbox')) {await refreshGuardian();guardianMailbox();}
+      if(button.hasAttribute('data-gift-notes')) await guardianGiftNotes();
+      if(button.dataset.guardianTab) guardianMailbox(button.dataset.guardianTab);
+      if(button.dataset.guardianCompose) guardianResponse(button.dataset.guardianCompose,button.dataset.draft,button.dataset.thread);
+      const mail=guardianRows.find(row=>row.id===(button.dataset.guardianMark||button.dataset.guardianArchive));
+      if(mail) {
+        await guardianStore(button.dataset.guardianMark?{read_at:now().toISOString()}:{archived:!mail.archived},mail.id);
+        await refreshGuardian();
+        guardianMailbox(button.dataset.guardianReturn||'Inbox');
+      }
+    } catch(error) {tell(error.message);}
+  }
   if (button.hasAttribute('data-compose')) santaCompose();
   if (button.hasAttribute('data-inbox')) santaInbox();
   if (button.hasAttribute('data-mailbox')) mailbox();
@@ -693,8 +1053,8 @@ document.addEventListener('click',async event=>{
       const id=Number(button.dataset.missionDone);
       const mission=due().find(row=>row.id===id&&row.kind==='Mission'&&!row.archived);
       if (!mission) throw Error('Mission unavailable.');
-      checked(await app.db.rpc('complete_family_mission',{post_id:id}));
-      await load();
+      if (preview) {mission.completed=true;local.set('family-post-data',app.data);render();}
+      else {checked(await app.db.rpc('complete_family_mission',{post_id:id}));await load();}
       tell('Mission marked complete.');
     } catch(error) {tell(error.message);button.disabled=false;}
   }
@@ -702,8 +1062,14 @@ document.addEventListener('click',async event=>{
     button.disabled=true;
     try {
       const released=button.dataset.fieldRelease==='yes';
-      checked(await app.db.rpc('set_field_release',{released}));
-      await load();
+      if (preview) {
+        for(const row of all().filter(row=>row.lodge)) row.field_released_at=released?now().toISOString():null;
+        local.set('family-post-data',app.data);
+        render();
+      } else {
+        checked(await app.db.rpc('set_field_release',{released}));
+        await load();
+      }
       tell(released?'Field release authorized.':'Field release closed.');
     } catch(error){tell(error.message);button.disabled=false;}
   }
@@ -713,7 +1079,8 @@ document.addEventListener('click',async event=>{
   if (isParent()&&button.hasAttribute('data-office-clear')) {app.officeFilters=initialOfficeFilters();render();}
   if (isParent()&&button.hasAttribute('data-family-preview')) {
     app.beforeFamilyPreview=app.clock;
-    app.clock=(app.officeFilters.date||dateKey(new Date()))+'T08:00';
+    if (!preview) app.clock=(app.officeFilters.date||dateKey(new Date()))+'T08:00';
+    else if (app.officeFilters.date) app.clock=app.officeFilters.date+'T08:00';
     app.familyPreview=true;location.hash='hq';render();
   }
   if (button.hasAttribute('data-exit-preview')&&app.role==='parent') {
@@ -730,9 +1097,12 @@ document.addEventListener('click',async event=>{
     button.disabled=true;
     try {
       const id=Number(button.dataset.confirmDelete);
-      checked(await app.db.from('transmissions').delete().eq('id',id).select('id').single());
+      if (preview) {
+        app.data.transmissions=app.data.transmissions.filter(row=>row.id!==id);
+        local.set('family-post-data',app.data);
+      } else checked(await app.db.from('transmissions').delete().eq('id',id).select('id').single());
       dialog.close();
-      await load();
+      if (preview) render(); else await load();
       tell('Transmission deleted.');
     } catch(error) { panel.querySelector('[data-error]').textContent=error.message; button.disabled=false; }
   }
@@ -748,17 +1118,18 @@ document.addEventListener('change',async event=>{
     app.officeFilters[input.dataset.officeFilter]=input.value;
     render();
   }
-  if ((app.familyPreview) && input.id==='story-clock'  && input.value && input.checkValidity()) {saveClock(input.value); return;}
+  if ((preview||app.familyPreview) && input.id==='story-clock'  && input.value && input.checkValidity()) {saveClock(input.value); return;}
 });
 document.addEventListener('submit',async event=>{
   const form=event.target;
-  if (!['clearance-auth','clearance-pin','signin','transmission','tracking','operation','elf-profile','santa-mail','postal-reply','nightly-observations'].includes(form.id)) return;
+  if (!['guardian-auth','guardian-send','guardian-response','guardian-gifts','clearance-auth','clearance-pin','signin','transmission','tracking','operation','elf-profile','santa-mail','postal-reply','nightly-observations'].includes(form.id)) return;
   event.preventDefault();
   const button=form.querySelector('button');
   const errorBox=form.querySelector('[data-error]');
   button.disabled=true; errorBox.textContent='';
   const data=Object.fromEntries(new FormData(form));
   try {
+    if(form.id.startsWith('guardian-')) {await submitGuardian(form,data,event.submitter);return;}
     if (['clearance-auth','clearance-pin'].includes(form.id)) {
       await submitClearance(form,data);
       return;
@@ -768,21 +1139,26 @@ document.addEventListener('submit',async event=>{
     } else if (form.id==='santa-mail' && app.role && familyCanWrite()) {
       const body=data.body.trim();
       if (!body || !children().includes(data.child)) throw Error('Choose a sender and write a letter.');
-      checked(await app.db.from('santa_mail').insert({child:data.child,recipient:data.recipient,body}));
+      if (preview) (app.data.santa_mail??=[]).unshift({id:Date.now(),child:data.child,recipient:data.recipient,body,sent_at:now().toISOString()});
+      else checked(await app.db.from('santa_mail').insert({child:data.child,recipient:data.recipient,body}));
     } else if (isParent() && form.id==='postal-reply') {
       const body=data.body.trim();
       if(!body) throw Error('Write a reply first.');
       const publish_at=event.submitter?.value==='release'?now().toISOString():event.submitter?.value==='schedule'?toEastern(data.publish_at):null;
       const payload={letter_id:form.dataset.letterId,author:data.author,body,publish_at};
       const id=form.dataset.replyId;
-      if(id) checked(await app.db.from('postal_replies').update(payload).eq('id',id).select('id').single());
+      if (preview) {
+        if(id) Object.assign(app.data.postal_replies.find(row=>String(row.id)===id),payload);
+        else (app.data.postal_replies??=[]).push({...payload,id:String(Date.now())});
+      } else if(id) checked(await app.db.from('postal_replies').update(payload).eq('id',id).select('id').single());
       else checked(await app.db.from('postal_replies').insert(payload));
     } else if (isParent() && form.id==='nightly-observations') {
       const changes=(app.data.family_tracking||[]).flatMap((row,index)=>{
         const observation=data['report-'+index].trim();
         return observation===row.observation?[]:[{...row,observation,reported_on:observation?dateKey(now()):null}];
       });
-      if(changes.length) checked(await app.db.rpc('update_family_observations',{
+      if(preview) changes.forEach(changed=>Object.assign(app.data.family_tracking.find(row=>row.child===changed.child),changed));
+      else if(changes.length) checked(await app.db.rpc('update_family_observations',{
         reports:changes.map(({child,observation})=>({child,observation}))
       }));
     } else if (isParent() && form.id==='transmission') {
@@ -794,29 +1170,37 @@ document.addEventListener('submit',async event=>{
       if (event.submitter?.value==='now') {payload.status='scheduled';payload.publish_at=now().toISOString();}
       if (event.submitter?.value==='schedule') payload.status='scheduled';
       if (!payload.title||!payload.body) throw Error('A title and message are required.');
-      if (id) {
+      if (preview) {
+        if (id) Object.assign(app.data.transmissions.find(row=>row.id===id),payload);
+        else app.data.transmissions.push({...payload,id:Date.now()});
+      } else if (id) {
         checked(await app.db.from('transmissions').update(payload).eq('id',id).select('id').single());
       } else { checked(await app.db.from('transmissions').insert(payload).select('id').single()); }
     } else if (isParent() && form.id==='tracking') {
       const child=form.dataset.child;
       const previous=app.data.family_tracking.find(row=>row.child===child);
       const observation=data.observation.trim();
-      const payload={child,badge_track:previous.badge_track??null,age:Number(data.age),reported_on:observation===previous.observation?previous.reported_on:observation?dateKey(now()):null,production_percent:data.production_percent===''?null:Number(data.production_percent),recognition:data.recognition.trim(),badge_override:data.badge_override.trim(),...Object.fromEntries(Object.keys(stages).map(key=>[key,Number(data[key])])),nice:data.nice.trim(),stage:data.stage.trim(),observation:data.observation.trim()};
+      const payload={child,christmas_list_status:data.christmas_list_status,badge_track:previous.badge_track??null,age:Number(data.age),reported_on:observation===previous.observation?previous.reported_on:observation?dateKey(now()):null,production_percent:data.production_percent===''?null:Number(data.production_percent),recognition:data.recognition.trim(),badge_override:data.badge_override.trim(),...Object.fromEntries(Object.keys(stages).map(key=>[key,Number(data[key])])),nice:data.nice.trim(),stage:data.stage.trim(),observation:data.observation.trim()};
       if (!payload.nice||!payload.stage) throw Error('Enter the Nice List status and production stage.');
-      checked(await app.db.from('family_tracking').upsert(payload).select('child').single());
+      if (preview) {
+        Object.assign(previous,payload);
+      } else {checked(await app.db.from('family_tracking').upsert(payload).select('child').single());}
     } else if (isParent() && form.id==='elf-profile') {
       const id=form.dataset.elfId;
-      const stats=Object.fromEntries(Object.keys(elfFields).map(key=>[key,data[key].trim()]));
-      checked(await app.db.from('elf_profiles').update({stats}).eq('id',id).select('id').single());
+      const previous=(app.data.elf_profiles||[]).find(row=>row.id===id);
+      const stats={...previous?.stats,...Object.fromEntries(Object.keys(elfFields).map(key=>[key,data[key].trim()]))};
+      if (preview) app.data.elf_profiles.find(row=>row.id===id).stats=stats;
+      else checked(await app.db.from('elf_profiles').update({stats}).eq('id',id).select('id').single());
     } else if (isParent() && form.id==='operation') {
       const label=form.dataset.label;
       const value=data.preset&&data.preset!=='custom'?data.preset:data.value.trim();
       if(data.preset&&!value) throw Error('Enter a custom status.');
-      checked(await app.db.from('operations').update({value}).eq('label',label).select('label').single());
+      if (preview) app.data.operations.find(row=>row.label===label).value=value;
+      else checked(await app.db.from('operations').update({value}).eq('label',label).select('label').single());
     } else {throw Error('Parent access required.');}
     dialog.close();
     if (form.id!=='signin') {
-      await load();
+      if (preview) {local.set('family-post-data',app.data);render();} else await load();
       tell(form.id==='santa-mail'?'Letter delivered to the North Pole Postal Service.':'Changes saved.');
     } else if (!app.busy) render();
   } catch(error) {errorBox.textContent=error.message;}
@@ -827,6 +1211,7 @@ addEventListener('hashchange',()=>{
   app.filter=nextFilter;nextFilter='All';render();window.scrollTo(0,0);
 });
 dialog.addEventListener('close',()=>{
+  clearGuardianAuthorization();
   if(app.pendingAdmin) {
     const client=app.pendingAdmin;
     app.pendingAdmin=null;
@@ -850,11 +1235,11 @@ function updateCountdown() {
 }
 setInterval(updateCountdown,15000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&app.session&&!dialog.open) load();});
-if ('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('./sw.js').catch(()=>{});
+if (!preview && 'serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('./sw.js').catch(()=>{});
 
-setInterval(()=>{if(app.role&&!dialog.open&&!document.hidden) load();},60000);
+setInterval(()=>{if(app.role&&!preview&&!dialog.open&&!document.hidden) load();},60000);
 render();
-connect();
+if (!preview) connect();
 
 const snow=$('#snow');
 const context=snow.getContext('2d');
