@@ -290,3 +290,63 @@ summary{cursor:pointer;color:var(--paper)}
 .frostwick-keepsakes .frostwick-portrait{width:clamp(66px,14vw,108px)}
 @media(max-width:620px){.guardian-invitation{grid-template-columns:auto minmax(0,1fr);padding:12px}.guardian-invitation .button{grid-column:2;justify-self:start}}
 .frostwick-portrait:not(.frostwick-snowflake,.frostwick-dash,.frostwick-flurry){background-image:url("art/frostwick-family.png")}
+
+.junior-mast{margin:0 0 18px;padding:clamp(25px,6vw,85px) clamp(18px,5vw,70px);min-height:250px;border:1px solid var(--line);border-radius:8px;background:linear-gradient(90deg,#102125e8,#10212572 64%,#10212512),url("art/junior.webp") 58% center/cover}
+.junior-mast h1{font-size:clamp(42px,7vw,94px);max-width:9em;margin:8px 0 14px}.junior-mast p{color:#f4e2c2;max-width:23em}
+.junior-controls{display:flex;align-items:end;gap:10px;flex-wrap:wrap;padding:12px 0;border-bottom:1px solid var(--line)}
+.junior-controls label,.junior-select{display:grid;gap:4px;color:var(--gold);font-size:.8rem}.junior-select{max-width:245px}
+.junior-section{margin:23px 0;scroll-margin-top:20px}.junior-section h2{font-size:clamp(25px,4vw,40px);color:#f0d7a6;margin:0 0 8px}.junior-section h2 span{font-size:.65em;color:#e6b76d}
+.junior-register{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px;border-top:1px solid var(--line)}
+.junior-dossier,.junior-award{display:flex;align-items:center;gap:11px;width:100%;padding:9px 5px;color:#f6e6cb;text-align:left;background:transparent;border:0;border-bottom:1px solid var(--line);min-height:54px}
+.junior-dossier:hover,.junior-award:hover{background:#efd19a14}.junior-dossier>span:last-child{margin-left:auto}.junior-dossier small,.junior-award small{display:block;color:#bfb7a2;font-size:.75rem}.junior-dossier strong,.junior-award strong{font-family:Georgia,serif;font-size:1.06rem}
+.junior-seal{flex:none;display:grid;place-items:center;width:40px;aspect-ratio:1;border-radius:50%;border:3px double #ad8349;color:#ffdf9c;background:#6e3238;box-shadow:inset 0 0 8px #2e191b;font:1.25rem Georgia,serif}
+.junior-recent{display:flex;gap:10px;flex-wrap:wrap}.junior-recent .junior-award{width:auto}
+.junior-certificate{border:5px double #a47b49;border-radius:4px;padding:22px 13px;text-align:center;background:radial-gradient(ellipse,#fff0d0,#e3bf8a);color:#4d3127}.junior-certificate .junior-seal{width:66px;margin:0 auto 8px;font-size:2rem}.junior-certificate .tag{color:#7c4233}.junior-certificate h2{color:#502d25}.junior-certificate p{color:#492f24}.junior-records article{padding:10px 4px;border-bottom:1px solid var(--line)}
+.junior-wire{border-left:2px solid #ac8953;background:#142632;padding:8px 11px;margin:5px 0 10px}.junior-wire p{margin:3px 0 6px;color:#f3dfb8}.junior-wire .quiet{min-height:36px;padding:5px 10px}
+.junior-tallies{list-style:none;padding:0}.junior-tallies li{display:grid;grid-template-columns:minmax(0,1fr) 35% auto;align-items:center;gap:8px}.junior-tallies progress{width:100%;accent-color:#c99b59}
+.junior-memo,.junior-office-entry{padding:8px 11px;border-left:2px solid #ad8349;background:#142632}.junior-evidence{margin:10px 0;border-bottom:1px solid var(--line);padding:6px 0}.junior-evidence summary{color:#f1d4a2;cursor:pointer}
+#junior-activity fieldset{min-width:0;border:1px solid var(--line);padding:8px;margin:0}#junior-activity legend{color:#f3d9a8;font-family:Georgia,serif}#junior-activity .junior-hint{color:#edc48e;margin:4px 0}
+.junior-choice{display:flex;align-items:center;gap:7px;padding:7px 3px;cursor:pointer;min-height:42px}.junior-choice input{width:auto;margin:0;accent-color:#c69850}
+.junior-picture-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.junior-picture-choices .junior-choice{flex-direction:column;text-align:center;background:#192e37;font-size:.8rem;overflow-wrap:anywhere}.junior-picture{font:1.85rem Georgia,serif;color:#f6d18e}
+@media(max-width:600px){.junior-mast{min-height:218px;background-position:56% center}.junior-register{grid-template-columns:minmax(0,1fr)}.junior-controls{gap:7px}.junior-picture-choices .junior-choice{font-size:.74rem}}
+
+:root{--junior-crests:url("art/junior-crests.webp");--junior-stamps:url("art/junior-stamps.webp")}
+#dialog.official-window{width:min(1000px,calc(100% - 24px));max-height:92dvh;padding:clamp(8px,2.5vw,20px)}
+#dialog.passport-window{width:min(690px,calc(100% - 24px))}
+.official-diploma{display:block;width:100%;height:auto;border-radius:2px;box-shadow:0 6px 24px #0813109c}
+.official-document{position:relative}
+.official-document.is-awarded .official-diploma{animation:credential-reveal .48s ease-out both}
+.credential-awarded{color:#f5d394;text-align:center;font-weight:700;margin:0 0 11px}
+.credential-celebration{position:absolute;inset:0;pointer-events:none;z-index:1;overflow:hidden}
+.credential-celebration i{position:absolute;color:#fce59b;text-shadow:0 0 12px #ffe79d;opacity:0;font:35px Georgia,serif;animation:credential-sparkle .9s ease-out both}
+.credential-celebration i:nth-child(1){left:11%;top:23%}.credential-celebration i:nth-child(2){left:25%;top:72%;animation-delay:.12s}.credential-celebration i:nth-child(3){left:74%;top:15%;animation-delay:.16s}.credential-celebration i:nth-child(4){left:88%;top:58%;animation-delay:.25s}.credential-celebration i:nth-child(5){left:50%;top:74%;animation-delay:.3s}
+@keyframes credential-reveal{from{opacity:.48;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
+@keyframes credential-sparkle{0%{opacity:0;transform:translateY(10px) scale(.35)}40%{opacity:1;transform:translateY(-5px) scale(1.17)}100%{opacity:0;transform:translateY(-25px) scale(.65)}}
+.document-view-label{font-size:.72rem;color:#e0ba78;margin-left:auto}.document-actions{justify-content:center}
+.passport-book{perspective:1150px;transform-origin:left center;animation:passport-turn .35s ease-out}
+@keyframes passport-turn{from{transform:rotateY(-8deg);opacity:.65}to{transform:rotateY(0);opacity:1}}
+.passport-cover,.passport-sheet{position:relative;overflow:hidden;border-radius:5px 13px 13px 5px;border:1px solid #ac874e;padding:clamp(13px,4vw,33px);min-height:300px}
+.passport-cover{background:radial-gradient(ellipse at center,#234c43,#101f30),repeating-linear-gradient(45deg,#13232d 0 1px,#254240 2px 3px);background-blend-mode:soft-light;color:#ebcb87;text-align:center;box-shadow:inset 9px 0 12px #07131380}
+.passport-frame{border:4px double #bc9557;border-radius:6px;padding:12px;box-shadow:inset 0 0 12px #8f793238}
+.passport-cover h2{font-size:clamp(31px,7vw,57px);text-transform:uppercase;letter-spacing:.06em;line-height:.98;color:#eed298;text-shadow:1px 2px #0d1711}
+.passport-cover p{color:#d8b675;font-family:Georgia,serif;font-size:1.2rem}.passport-frame>span{font-size:.7rem;letter-spacing:.16em;color:#e4bf80}
+.passport-crest{display:block;width:min(36vw,150px);height:auto;margin:9px auto 11px;border-radius:50%;box-shadow:0 2px 7px #16120a55}
+.passport-sheet{background:repeating-linear-gradient(28deg,#a67c3813 0 1px,transparent 1px 8px),radial-gradient(ellipse,#fff5d9,#e8cea2);color:#442c24;box-shadow:inset 8px 0 15px #96532329}
+.passport-sheet h2{font-size:clamp(27px,6vw,43px);color:#563626;margin:6px 0 13px}.passport-sheet p{color:#4d3324;margin:7px 0}
+.passport-kicker,.passport-sheet dt{color:#734339;font-size:.73rem;font-weight:700;letter-spacing:.13em;text-transform:uppercase}
+.passport-id-grid{display:grid;grid-template-columns:minmax(70px,135px) minmax(0,1fr);gap:12px;align-items:center}.passport-id-grid .passport-crest{width:min(100%,130px)}
+.passport-sheet dd{margin:0 0 8px;overflow-wrap:anywhere}.passport-name,.passport-signature{font:italic clamp(22px,6vw,37px) "Segoe Script",Georgia,serif}
+.passport-stamps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+.passport-stamp{margin:0;text-align:center;min-width:0}.passport-stamp>svg{display:block;width:min(100%,155px);margin:auto;filter:contrast(1.07);mix-blend-mode:multiply}.passport-stamp.unearned svg{opacity:.22;filter:grayscale(.86)}
+.passport-stamp figcaption{font:clamp(.71rem,2.7vw,1rem) Georgia,serif;overflow-wrap:anywhere}.passport-stamp small{display:block;font:clamp(.62rem,2.4vw,.75rem) system-ui;color:#795540}
+.passport-stops{list-style:none;margin:0;padding:0}.passport-stops li{display:grid;grid-template-columns:minmax(72px,120px) minmax(0,1fr);align-items:center;gap:10px;padding:8px 0;border-top:1px solid #b79b71}.passport-stops small{display:block}.passport-stops .quiet{margin-top:4px;min-height:36px}
+.passport-nav{align-items:end;justify-content:center;gap:5px}.passport-nav label{font-size:.74rem;color:#e4c08a}.passport-nav select{width:auto;max-width:100%;font-size:.85rem}.passport-nav .quiet{padding-inline:8px}
+.passport-reveal{text-align:center}.passport-reveal .toolbar{justify-content:center}.passport-reveal.is-stamping .passport-stamp{animation:passport-stamp .65s cubic-bezier(.31,.84,.34,1.2)}
+@keyframes passport-stamp{0%{transform:scale(1.7) rotate(-12deg);opacity:0}85%{transform:scale(.96) rotate(-2deg);opacity:1}100%{transform:none}}
+.document-print-frame{position:fixed;width:1px;height:1px;border:0;left:-10000px;top:0}.passport-link{min-height:37px}.official-window>form{margin:0}
+@media(prefers-reduced-motion:reduce){.passport-book,.passport-reveal.is-stamping .passport-stamp,.official-document.is-awarded .official-diploma,.credential-celebration i{animation:none}}
+
+#dialog.official-window[open]{display:flex;flex-direction:column}
+#dialog.official-window>form{order:-1;position:sticky;top:0;z-index:2;align-self:end;margin:0 0 6px}
+.official-document.is-awarded .official-ink-seal{transform-box:fill-box;transform-origin:center;animation:passport-stamp .52s .28s cubic-bezier(.31,.84,.34,1.2) both}
+@media(prefers-reduced-motion:reduce){.official-document.is-awarded .official-ink-seal{animation:none}}

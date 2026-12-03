@@ -5,11 +5,11 @@ const main = $('#main');
 const dialog = $('#dialog');
 const panel = $('#dialog-content');
 const preview = false;
-const previewStoragePrefix=preview?'north-pole-hq-academy-uat-v1-':'north-pole-hq-v1-';
+const previewStoragePrefix=preview?'north-pole-hq-junior-uat-v1-':'north-pole-hq-v1-';
 const children = () => (app.data.family_tracking || []).map(row=>row.child);
 const stages = {manufacturing:'Manufacturing',quality:'Quality assurance',wrapping:'Santa sack packing',loading:'Sleigh loading',readiness:'Delivery readiness'};
 const kinds = {Santa:'Santa’s letters', Memo:'Corporate memos', Incident:'Incident reports', Mission:'Daily missions', Alert:'Security alerts', 'Elf note':'Handwritten elf notes'};
-const pages = {hq:'Headquarters', dispatch:'Dispatch', mission:'Missions', workshop:'Workshop', personnel:'Elves', sleigh:'Sleigh', archive:'Archive', lodge:'Field post'};
+const pages = {hq:'Headquarters', dispatch:'Dispatch', mission:'Missions', workshop:'Workshop', personnel:'Elves', sleigh:'Sleigh', archive:'Archive', junior:'Junior Division', lodge:'Field post'};
 const local = {
   get(key, fallback) { try { return JSON.parse(localStorage.getItem(previewStoragePrefix+key)) ?? fallback; } catch { return fallback; } },
   remove(key) { try {localStorage.removeItem(previewStoragePrefix+key);} catch { /* Storage is optional. */ } },
@@ -50,7 +50,7 @@ const lodgeOpen = () => due().some(row=>row.lodge);
 const fieldName = () => safe(due().find(row=>row.lodge && row.field_name)?.field_name || 'Field Post');
 const page = () => {
   const hash = location.hash.slice(1);
-  return (Object.hasOwn(pages,hash) && (hash!=='lodge'||lodgeOpen())) || (hash==='office' && isParent()) ? hash : 'hq';
+  return (Object.hasOwn(pages,hash) && (hash!=='lodge'||lodgeOpen()) && (hash!=='junior'||juniorReleased())) || (hash==='office' && isParent()) ? hash : 'hq';
 };
 function tell(message) {
   $('#notice').textContent = message;
@@ -113,7 +113,8 @@ async function load(membership=false) {
     if (sequence!==revision || app.session?.user.id!==user) return;
     app.role=role;
     app.data={transmissions,family_tracking,operations,elf_profiles,santa_mail,postal_replies};
-    app.error=null;
+    await juniorRefresh().catch(()=>null);
+    if(sequence===revision&&app.session?.user.id===user) app.error=null;
   } catch (error) {
     if (sequence===revision && app.session?.user.id===user) app.error=error.message;
   } finally {
@@ -356,7 +357,7 @@ function familyRecord(row,index) {
     (row.christmas_list_status&&row.christmas_list_status!=='unknown'?'<span class="pass-award list-receipt '+(row.christmas_list_status==='overdue'?'list-overdue':'')+'">'+safe(listChoices[row.christmas_list_status])+'</span>':'')+
     (badgeFor(row)?'<span class="pass-award">'+safe(badgeFor(row))+'</span>':'')+
     '<details class="pass-report" data-render-key="field-report"><summary>Elf Field Report <small>'+reportDate+'</small></summary>'+
-    (row.observation?'<p>'+safe(row.observation)+'</p>':'<p>Snowflake and Dash’s first note will appear here.</p>')+(row.recognition?'<p class="recognition">'+safe(row.recognition)+'</p>':'')+'</details></article>';
+    (row.observation?'<p>'+safe(row.observation)+'</p>':'<p>Snowflake and Dash’s first note will appear here.</p>')+(row.recognition?'<p class="recognition">'+safe(row.recognition)+'</p>':'')+'</details>'+juniorRecordLink(row.child)+passportLink(row.child)+'</article>';
 }
 function householdAssignment() {
   const fields=[['Household ID',op('Household ID')],['Assigned Field Agents',op('Assigned Field Agents')||'Snowflake & Dash'],
@@ -432,7 +433,7 @@ function hero() {
   const metricsPanel='<div class="operations-pair">'+consoleSection('Workshop floor','<a href="#workshop">Workshop →</a>',metricTable('Workshop'),'workshop-watch')+
     consoleSection('Sleigh operations','<a href="#sleigh">Flight board →</a>',metricTable('Sleigh'),'sleigh-watch')+'</div>';
   const missionPanel=consoleSection('Today’s mission','<a href="#mission">Mission desk →</a>',currentMission(rows),'mission-watch');
-  const mailPanel=consoleSection('From the North Pole','<a href="#dispatch">All dispatches →</a>',quickPost(santa,true)+quickPost(elfNote,true)+
+  const mailPanel=consoleSection('From the North Pole','<a href="#dispatch">All dispatches →</a>',juniorBrief()+quickPost(santa,true)+quickPost(elfNote,true)+
       (santa||elfNote?'':'<p>The post is quiet until activation.</p>')+(linked?'<div class="toolbar"><button class="quiet" data-mailbox>Mailbox · '+releasedReplies().filter(reply=>!app.read['reply-'+reply.id]).length+' new</button>'+
       (familyCanWrite()?'<button class="button" data-compose>Write a letter</button>':'')+'</div>':''),'mail-watch');
   const dispatchPanel=consoleSection('Incident desk','<a href="#dispatch" data-category="Incident">Reports →</a>',
@@ -458,6 +459,7 @@ function operations(area,title) {
 }
 function pageBody(current) {
   const rows=due();
+  if (current==='junior') return juniorPage();
   if (current==='dispatch') {
     return heading('Incoming correspondence','Dispatch Room','Letters, workplace memos, and reports from the night shift.')+
     '<div class="hero-small panorama" role="img" aria-label="Lantern-lit North Pole mail and telegraph room" style="--picture:var(--dispatch)"></div><div class="toolbar" aria-label="Filter transmissions">'+['All',...Object.keys(kinds)].map(key=>'<button class="quiet '+(key===app.filter?'active':'')+'" aria-pressed="'+(key===app.filter)+'" data-filter="'+key+'">'+(kinds[key]||'All transmissions')+'</button>').join('')+'</div>'+
@@ -521,7 +523,7 @@ function office() {
     '<div class="toolbar"><button class="quiet" data-leave-office>Return to North Pole HQ</button>'+
     (preview?'<button class="quiet" data-reset-preview>Reset Preview Data</button>':'<button class="quiet" data-change-pin>Change clearance PIN</button>')+'</div><div class="toolbar"><button class="button" data-edit="new">Write transmission</button>'+
     ['Santa','Elf note','Incident'].map(kind=>'<button class="quiet" data-create-kind="'+kind+'">New '+kind.toLowerCase()+'</button>').join('')+
-    '<button class="quiet" data-family-preview>Preview as family</button><button class="quiet" data-inbox>Postal inbox · '+(app.data.santa_mail||[]).length+'</button><button class="quiet" data-private-mailbox>Private parent mailbox</button><button class="quiet" data-gift-notes>Gift coordination</button></div>'+
+    '<button class="quiet" data-family-preview>Preview as family</button><button class="quiet" data-inbox>Postal inbox · '+(app.data.santa_mail||[]).length+'</button><button class="quiet" data-private-mailbox>Private parent mailbox</button><button class="quiet" data-gift-notes>Gift coordination</button>'+(juniorCurrent().activities.length?'<button class="quiet" data-j-office>Junior North Pole Operations</button>':'')+'</div>'+
     '<div class="toolbar"><button class="button" data-nightly>Edit all three observations</button>'+children().map(child=>'<button class="quiet" data-track="'+safe(child)+'">Edit '+safe(child)+'’s record</button>').join('')+
     (app.data.elf_profiles||[]).map(({id})=>'<button class="quiet" data-elf="'+id+'">Edit '+profileName(id)+'</button>').join('')+'</div>'+
     (all().some(row=>row.lodge)?'<details class="ops" data-render-key="field-controls"><summary>Private field release controls</summary><p>Release eligible field posts after you choose to reveal them. Future release dates still apply.</p><div class="toolbar"><button class="quiet" data-field-release="yes">Authorize field release</button><button class="quiet" data-field-release="no">Close field release</button></div></details>':'')+
@@ -617,6 +619,7 @@ function render() {
   if(brand.textContent!==label) brand.textContent=label;
   const nav={...pages};
   if (!lodgeOpen()) delete nav.lodge;
+  if (!juniorReleased()) delete nav.junior;
   updateSurface($('#nav'),Object.entries(nav).map(([id,name])=>'<a data-render-key="'+id+'" href="#'+id+'"'+(id===current?' aria-current="page"':'')+'>'+name+(id==='dispatch'&&app.role&&due().some(row=>!row.archived&&!app.read[row.id])?' <span class="unread-dot" aria-label="Unread dispatches"></span>':'')+'</a>').join(''),'navigation');
   const accountButton=$('#account');
   const accountLabel=preview?'Post access':app.session?'Account':'Family sign-in';
@@ -637,6 +640,10 @@ function render() {
 }
 compactBriefing.addEventListener('change',()=>{if(page()==='hq'&&!dialog.open) render();});
 function openPanel(html) {
+  delete panel.dataset.juniorActivity;
+  dialog.classList.remove('official-window','passport-window');
+  currentDocument=null;
+  openPassport=null;
   panel.innerHTML=html;
   if (!dialog.open) dialog.showModal();
 }
@@ -1059,8 +1066,501 @@ function showPost(row) {
   const picture=row.lodge?'lodge':row.kind==='Santa'?'santa':handwritten||row.kind==='Incident'?'elves':row.kind==='Alert'&&/sleigh/i.test(row.title)?'sleigh':'dispatch';
   const metadata=[['Classification',row.lodge?'Restricted field dispatch':row.kind==='Santa'?'Family correspondence':'Internal'],['Case',row.case_no],['Department',row.department],['Priority',row.priority],['Investigation',row.investigation],['Corrective action',row.action],['Recognition',row.mission_recognition],['Filed by',row.signature]];
   openPanel((picture?'<div class="letter-illustration" style="--picture:var(--'+picture+')"></div>':'')+'<section class="letter"><span class="tag">'+safe(row.kind)+' · '+dateFmt.format(new Date(row.publish_at))+'</span><h2>'+safe(row.title)+'</h2><p class="'+(handwritten?'handwritten':'')+'">'+safe(handwritten?mirror(row.body):row.body)+'</p>'+
-    (handwritten?'':'<dl>'+metadata.filter(([,value])=>value).map(([label,value])=>'<div><dt>'+label+'</dt><dd>'+safe(value)+'</dd></div>').join('')+'</dl>')+'</section>');
+    (handwritten?'':'<dl>'+metadata.filter(([,value])=>value).map(([label,value])=>'<div><dt>'+label+'</dt><dd>'+safe(value)+'</dd></div>').join('')+'</dl>')+'</section>'+juniorBrief(row));
 }
+const juniorGroups=[['poll','Official polls','☑'],['academy','Junior Academy','✦'],['case','Bureau of Investigations','◈'],['stamp','North Pole Passport','✉'],['innovation','Innovation Lab','⚙'],['mission','Optional mission accomplishments','★']];
+const juniorAwardKinds=['academy','case','stamp','service','mission','special'];
+const juniorCredentialKinds=['academy','case','service','mission','special'];
+const juniorLevel=age=>age<=5?'picture':age<=9?'reader':'advanced';
+const juniorOpen=row=>row.enabled&&new Date(row.opens_at)<=now()&&(!row.closes_at||now()<new Date(row.closes_at));
+const juniorShown=row=>row.enabled&&new Date(row.opens_at)<=now();
+let juniorData={activities:[],entries:[]};
+let juniorLoadedUser=null;
+let juniorScope='';
+let juniorRequest=0;
+let juniorCategory=local.get('junior-category','all');
+function juniorPractice(office=false) {
+  const catalogue=preview.junior||[];
+  const entries=local.get('junior-entries',[]);
+  const changes=local.get('junior-settings',{});
+  const definitions=catalogue.map(({key,...row})=>({...row,...changes[row.id]}));
+  const service=definitions.find(row=>row.id==='service');
+  if(service&&juniorOpen(service)){
+    for(const child of children()) if(entries.some(row=>row.child===child&&['poll','academy','case','stamp','innovation','mission'].includes(row.kind))&&!entries.some(row=>row.child===child&&row.activity==='service'))
+      entries.push({child,activity:'service',entry:'',kind:'service',payload:{title:service.title,seal:'❅'},registration:crypto.randomUUID(),earned_at:now().toISOString()});
+    local.set('junior-entries',entries);
+  }
+  const activities=office?definitions:definitions.filter(row=>juniorShown(row)&&row.kind!=='special');
+  const visible=entries.filter(entry=>office||definitions.some(row=>row.id===entry.activity&&new Date(row.opens_at)<=now()&&(row.enabled||entry.kind!=='poll')));
+  return {activities,entries:visible.slice().sort((a,b)=>new Date(b.earned_at)-new Date(a.earned_at))};
+}
+function juniorCurrent() {
+  return preview?juniorPractice(isParent()):juniorLoadedUser===app.session?.user.id&&juniorScope===String(isParent())?juniorData:{activities:[],entries:[]};
+}
+const juniorVisible=()=>juniorCurrent().activities.filter(juniorShown);
+const juniorReleased=()=>juniorVisible().some(row=>row.kind==='poll');
+const juniorEntries=child=>juniorCurrent().entries.filter(row=>row.child===child);
+const juniorDate=value=>dateFmt.format(new Date(value))+' · '+timeFmt.format(new Date(value))+' EST';
+function juniorParticipant(){
+  const saved=local.get('junior-participant','');
+  return children().includes(saved)||saved==='Together'?saved:children()[0]||'';
+}
+function juniorPeople(together=false) {
+  const selected=juniorParticipant();
+  if(selected==='Together') return together?children():[];
+  return children().includes(selected)?[selected]:[];
+}
+function juniorSelector(){
+  return '<label class="junior-select">On duty <select data-j-participant>'+[...children(),'Together'].map(child=>'<option'+(child===juniorParticipant()?' selected':'')+'>'+safe(child)+'</option>').join('')+'</select></label>';
+}
+async function juniorRefresh(office=isParent()) {
+  if(preview) return juniorPractice(office);
+  const request=++juniorRequest;
+  const client=app.db,user=app.session?.user.id;
+  const data=checked(await client.rpc('junior_view',{office}));
+  if(request!==juniorRequest||client!==app.db||user!==app.session?.user.id||office!==isParent()) return null;
+  juniorData=data;
+  juniorLoadedUser=user;
+  juniorScope=String(office);
+  return data;
+}
+function juniorAward(row) {
+  return '<span class="junior-seal" aria-hidden="true">'+safe(row.payload.seal||'✦')+'</span><span><strong>'+safe(row.payload.title)+'</strong><small>'+juniorDate(row.earned_at)+'</small></span>';
+}
+function juniorRecordLink(child) {
+  if(!juniorVisible().some(row=>row.id==='achievements')) return '';
+  return '<button class="quiet junior-record-link" data-j-record="'+safe(child)+'">Honorary personnel record</button>';
+}
+function juniorRecord(child) {
+  const index=children().indexOf(child);
+  if(index<0||(!isParent()&&!juniorVisible().some(row=>row.id==='achievements'))) return;
+  const profile=app.data.family_tracking.find(row=>row.child===child);
+  const track=profile.badge_track||index+1;
+  const id='NP-JR-'+String(track).padStart(2,'0');
+  const titles={1:'Junior Field Analyst',2:'Junior Workshop Liaison',3:'Junior North Pole Explorer'};
+  const rows=juniorEntries(child);
+  openPanel('<section class="junior-certificate"><span class="junior-seal" aria-hidden="true">❅</span><span class="tag">'+safe(id)+'</span><h2>'+safe(child)+'</h2><p>'+safe(titles[track]||'Honorary Junior Personnel')+'</p><p>Honorary activities are separate from household assessments and gift records.</p></section>'+passportLink(child)+
+    '<div class="junior-records">'+rows.filter(row=>juniorCredentialKinds.includes(row.kind)).map(row=>'<button class="junior-award" data-j-certificate="'+safe(child)+'" data-j-id="'+safe(row.activity)+'" data-j-entry="'+safe(row.entry)+'">'+juniorAward(row)+'<span class="document-view-label">View Certificate</span></button>').join('')+
+    rows.filter(row=>row.kind==='innovation').map(row=>'<article><strong>'+safe(row.payload.category)+'</strong><p>'+safe(row.payload.idea)+'</p><small>'+juniorDate(row.earned_at)+'</small></article>').join('')+
+    (rows.some(row=>juniorAwardKinds.includes(row.kind)||row.kind==='innovation')?'':'<p>Your honorary record is ready for its first entry.</p>')+'</div>');
+}
+const documentIdentities={
+ magic:['Christmas Magic Laboratory','#413b70',0],
+ reindeer:['Reindeer Operations','#245643',1],
+ toy:['Workshop Quality Assurance','#743540',2],
+ detective:['Bureau of Investigations','#225661',3],
+ safety:['Workshop Safety','#7a3334',4],
+ engineer:['Workshop Engineering','#78512c',5],
+ scout:['Scout Elf Academy','#283d63',6],
+ spirit:['Office of Christmas Spirit','#694323',7],
+};
+const passportStops=[
+ ['santa-office','Santa’s Executive Office','dispatch','Read the dispatch docket.'],
+ ['elf-personnel','Elf Personnel Department','personnel','Open the personnel dossier.'],
+ ['frostwick','Frostwick Family Archives','personnel','Visit the family registry.'],
+ ['scout-academy','Scout Elf Academy','personnel','Visit the Scout Elf Academy.'],
+ ['postal','North Pole Postal Service','dispatch','Visit the postal desk.'],
+ ['toy-floor','Toy Manufacturing Division','workshop','Visit the toy production records.'],
+ ['reindeer-ops','Reindeer Operations','sleigh','Visit the reindeer operations board.'],
+ ['sleigh-command','Sleigh Command','sleigh','Visit the flight board.'],
+ ['magic-lab','Christmas Magic Laboratory','workshop','Visit the workshop laboratory.'],
+ ['bureau','Bureau of Investigations','junior','Open the investigation register.'],
+ ['innovation-stamp','Workshop Innovation Lab','junior','Visit the innovation register.'],
+ ['junior-stamp','Junior North Pole Division','junior','Visit the Junior Division.']
+];
+const juniorTrack=child=>app.data.family_tracking.find(row=>row.child===child)?.badge_track||children().indexOf(child)+1;
+const juniorTitle=child=>({1:'Junior Field Analyst',2:'Junior Workshop Liaison',3:'Junior North Pole Explorer'}[juniorTrack(child)]||'Honorary Junior Personnel');
+const juniorId=child=>'NP-JR-'+String(juniorTrack(child)).padStart(2,'0');
+const registration=row=>String(row.registration||[row.activity,row.entry||'01',row.earned_at.replace(/\D/g,'').slice(0,17)].join('-')).replaceAll('-','').toUpperCase().match(/.{1,8}/g).join(' ');
+const documentDate=value=>dashboardDate.format(new Date(value)).replace(/^[^,]+, /,'')+' EST';
+function documentSource(name) {
+  const css=getComputedStyle(document.documentElement).getPropertyValue('--'+name).trim();
+  return css.slice(4,-1).replace(/^["']|["']$/g,'');
+}
+let documentArtPromises=new Map();
+async function documentArt(name) {
+  const source=documentSource(name);
+  if(source.startsWith('data:')) return source;
+  if(!documentArtPromises.has(source)) documentArtPromises.set(source,(async()=>{
+    const res=await fetch(source);
+    if(!res.ok) throw Error('Could not load the document artwork.');
+    const blob=await res.blob();
+    return new Promise((resolve,reject)=>{
+      const reader=new FileReader();
+      reader.onload=()=>resolve(reader.result); reader.onerror=reject; reader.readAsDataURL(blob);
+    });
+  })().catch(error=>{documentArtPromises.delete(source);throw error;}));
+  return documentArtPromises.get(source);
+}
+function diplomaMarkup(row,art) {
+  const [department,color,crest]=documentIdentities[row.activity]||[
+    row.kind==='case'?'Bureau of Investigations':'Junior North Pole Division',
+    '#35554b',row.kind==='case'?3:8
+  ];
+  const signer='Hollis Pine';
+  const signingRole='Head Elf of the North Pole';
+  const title=row.payload.title;
+  const isCase=row.kind==='case';
+  const midpoint=Math.ceil(title.length/2);
+  const breakAt=title.lastIndexOf(' ',midpoint)>0?title.lastIndexOf(' ',midpoint):midpoint;
+  const lines=title.length>57?[title.slice(0,breakAt).trim(),title.slice(breakAt).trim()]:[title];
+  const crestImage=(x,y,size,index)=>'<svg x="'+x+'" y="'+y+'" width="'+size+'" height="'+size+'" viewBox="'+(index%3)*100+' '+Math.floor(index/3)*100+' 100 100"><image width="300" height="300" preserveAspectRatio="none" href="'+safe(art)+'"/></svg>';
+  const corners=[[56,56,0],[1144,56,90],[1144,744,180],[56,744,270]];
+  return '<svg class="official-diploma" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" role="img" aria-label="'+safe(title+' awarded to '+row.child)+'">'+
+    '<defs><radialGradient id="paper"><stop stop-color="#fff7df"/><stop offset="1" stop-color="#dfc08a"/></radialGradient><pattern id="grain" width="10" height="7" patternUnits="userSpaceOnUse"><path d="M1 2h2m3 3h1" stroke="#815a34" stroke-width=".5" opacity=".14"/></pattern><pattern id="guilloche" width="28" height="16" patternUnits="userSpaceOnUse"><path d="M0 8Q7-5 14 8t14 0M0 8q7 13 14 0t14 0" fill="none" stroke="#a16f30" stroke-width=".8"/></pattern></defs>'+
+    '<rect width="1200" height="800" fill="url(#paper)"/><rect width="1200" height="800" fill="url(#grain)"/>'+
+    '<rect x="25" y="25" width="1150" height="750" rx="16" fill="none" stroke="'+color+'" stroke-width="5"/><rect x="33" y="33" width="1134" height="734" rx="12" fill="none" stroke="url(#guilloche)" stroke-width="12"/><rect x="48" y="48" width="1104" height="704" rx="10" fill="none" stroke="#94632f" stroke-width="2"/><rect x="56" y="56" width="1088" height="688" rx="8" fill="none" stroke="#b58b4a"/>'+
+    corners.map(([x,y,angle])=>'<g transform="translate('+x+' '+y+') rotate('+angle+')" fill="none" stroke="#957036"><path stroke-width="2" d="M0 116C42 110 8 70 45 45S110 43 116 0M0 89C28 72 17 45 45 45S72 28 89 0M10 65C32 41 20 21 51 13M65 10C41 32 21 20 13 51"/><path d="M37 35q18-24 29-15q-3 17-26 19m-5-2q-24 18-15 29q17-3 19-26"/><circle cx="18" cy="18" r="5"/><circle cx="91" cy="18" r="3"/><circle cx="18" cy="91" r="3"/></g>').join('')+
+    '<g opacity=".94">'+crestImage(529,65,142,crest)+'</g><path d="M231 182h251m236 0h251M185 549h830" fill="none" stroke="#a88248"/>'+
+    '<g text-anchor="middle" font-family="Georgia,serif" fill="#493322"><text x="600" y="235" letter-spacing="5" font-size="22" font-weight="bold">THE OFFICE OF SAINT NICHOLAS</text>'+
+    '<text x="600" y="270" font-size="18" letter-spacing="2" fill="'+color+'">'+safe(department)+'</text><text x="600" y="320" font-size="20" font-style="italic">This certifies that</text>'+
+    '<text x="600" y="419" font-size="'+(row.child.length>16?65:96)+'" font-family="Brush Script MT, Segoe Script, Georgia, cursive" font-style="italic" fill="'+color+'">'+safe(row.child)+'</text>'+
+    '<text x="600" y="476" font-size="20" font-style="italic">'+(isCase?'has examined the evidence and resolved':'has earned the honorary distinction of')+'</text>'+
+    lines.map((line,i)=>'<text x="600" y="'+(lines.length===1?527:510+i*28)+'" font-size="'+(lines.length===1?Math.min(33,Math.floor(1400/line.length)):24)+'" font-weight="bold" fill="'+color+'">'+safe(line)+'</text>').join('')+
+    '<text x="287" y="611" font-size="20">'+safe(documentDate(row.earned_at))+'</text><text x="287" y="637" font-size="13" letter-spacing="2">DATE EARNED</text>'+
+    '<text x="892" y="611" font-size="29" font-family="Brush Script MT, Segoe Script, Georgia, cursive" font-style="italic">'+safe(signer)+'</text><path d="M716 621h352" fill="none" stroke="#a88248"/><text x="892" y="643" font-size="14" letter-spacing=".7" fill="'+color+'">'+safe(signingRole)+'</text>'+
+    '<text x="600" y="717" font-size="16" letter-spacing="2">REGISTRATION  '+safe(registration(row))+'</text></g>'+
+    '<g class="official-ink-seal"><circle cx="600" cy="622" r="52" fill="'+color+'" stroke="#9d7137" stroke-width="3"/><circle cx="600" cy="622" r="44" fill="none" stroke="#efce89" stroke-width="1.6"/><text x="600" y="622" fill="#f5d58d" text-anchor="middle" font-family="Georgia" font-size="31">✦</text><text x="600" y="644" fill="#f5d58d" text-anchor="middle" font-family="Georgia" letter-spacing="2" font-size="10">CERTIFIED</text></g></svg>';
+}
+let currentDocument=null;
+async function juniorCertificate(child,id,entry,celebrate=false) {
+  const row=juniorEntries(child).find(item=>item.activity===id&&item.entry===entry&&juniorAwardKinds.includes(item.kind));
+  if(!row) return;
+  const art=await documentArt('junior-crests');
+  const svg=diplomaMarkup(row,art);
+  const fresh=celebrate?'<div class="credential-celebration" aria-hidden="true"><i>✦</i><i>✧</i><i>✦</i><i>✧</i><i>✦</i></div><p role="status" class="credential-awarded">Credential earned. Filed in '+safe(child)+'’s honorary personnel record.</p>':'';
+  openPanel('<div class="official-document '+(celebrate?'is-awarded':'')+'">'+fresh+svg+
+    (row.payload.resolution?'<p class="junior-memo"><strong>Official case resolution</strong><br>'+safe(row.payload.resolution)+'</p>':'')+
+    '<div class="toolbar document-actions"><button class="quiet" data-j-print>Print Certificate</button><button class="button" data-j-pdf>Download Certificate as PDF</button></div></div>');
+  currentDocument={kind:'certificate',markup:svg,filename:'North-Pole-'+child+'-'+id+'.pdf'};
+  dialog.classList.add('official-window');
+  dialog.scrollTop=0;
+}
+function stampMarkup(id,row,art) {
+  const i=passportStops.findIndex(stop=>stop[0]===id);
+  if(i<0)return '';
+  return '<figure class="passport-stamp '+(row?'earned':'unearned')+'"><svg viewBox="0 0 100 100" aria-hidden="true"><svg width="100" height="100" viewBox="'+(i%4)*100+' '+Math.floor(i/4)*100+' 100 100"><image width="400" height="300" preserveAspectRatio="none" href="'+safe(art)+'"/></svg></svg><figcaption><strong>'+safe(passportStops[i][1])+'</strong><small>'+(row?documentDate(row.earned_at):'Stamp not collected')+'</small></figcaption></figure>';
+}
+const passportNames=['Cover','Identification','Places & posts','Crews & workshops','Flight & discovery','Destination directory'];
+let openPassport=null;
+async function juniorPassport(child,firstPage=0) {
+  if(!children().includes(child)||!juniorVisible().some(row=>row.id==='passport')) return;
+  const issueActivity=juniorVisible().find(row=>row.id==='passport');
+  let issue=juniorEntries(child).find(row=>row.kind==='passport');
+  if(!issue){
+    if(preview) juniorPracticeSubmit(issueActivity,[child],{});
+    else checked(await app.db.rpc('junior_submit',{participants:[child],activity_id:'passport',response:{}}));
+    await juniorRefresh();
+    issue=juniorEntries(child).find(row=>row.kind==='passport');
+  }
+  if(!issue)throw Error('Could not open the passport. Try again.');
+  const [art,crests]=await Promise.all([documentArt('junior-stamps'),documentArt('junior-crests')]);
+  openPassport={child,issue,art,crests,index:firstPage};
+  passportPage(firstPage);
+}
+function passportPages({child,issue,art,crests}) {
+  const stamps=juniorEntries(child).filter(row=>row.kind==='stamp');
+  const earned=id=>stamps.find(row=>row.activity===id);
+  const crest='<svg class="passport-crest" viewBox="200 200 100 100" aria-hidden="true"><image width="300" height="300" preserveAspectRatio="none" href="'+safe(crests)+'"/></svg>';
+  const cover='<section class="passport-cover"><div class="passport-frame"><span>OFFICE OF SAINT NICHOLAS</span>'+crest+'<h2>North Pole<br>Passport</h2><p>Junior Personnel</p><span>✦ &nbsp; NORTH POLE GOVERNMENT &nbsp; ✦</span></div></section>';
+  const identification='<section class="passport-sheet passport-id"><span class="passport-kicker">01 · Identification</span><h2>Official bearer</h2><div class="passport-id-grid">'+crest+'<dl><div><dt>Full name</dt><dd class="passport-name">'+safe(child)+'</dd></div><div><dt>Honorary assignment</dt><dd>'+safe(juniorTitle(child))+'</dd></div><div><dt>Personnel ID</dt><dd>'+safe(juniorId(child))+'</dd></div><div><dt>Passport number</dt><dd>NP '+safe(registration(issue))+'</dd></div><div><dt>Issued</dt><dd>'+documentDate(issue.earned_at)+'</dd></div></dl></div><p>Issuing authority · Office of Saint Nicholas</p><p class="passport-signature">Santa Claus</p></section>';
+  const spreads=[0,4,8].map((offset,i)=>'<section class="passport-sheet"><span class="passport-kicker">0'+(i+2)+' · Department visas</span><h2>'+passportNames[i+2]+'</h2><div class="passport-stamps">'+passportStops.slice(offset,offset+4).map(([id])=>stampMarkup(id,earned(id),art)).join('')+'</div></section>');
+  const available=juniorVisible();
+  const directory='<section class="passport-sheet"><span class="passport-kicker">05 · Travel directory</span><h2>Destination directory</h2><p>'+stamps.length+' collected · '+Math.max(0,passportStops.length-stamps.length)+' remaining</p><ul class="passport-stops">'+passportStops.map(([id,title,,hint])=>{
+    const row=available.find(activity=>activity.id===id);
+    return '<li>'+stampMarkup(id,earned(id),art)+'<div><p>'+safe(hint)+'</p><small>'+(row&&juniorOpen(row)?'Available now':'Unavailable')+'</small>'+
+      (row&&juniorOpen(row)?'<button class="quiet" data-j-pass-visit="'+id+'">'+(earned(id)?'Visit again':'Visit & stamp')+'</button>':'')+'</div></li>';
+  }).join('')+'</ul></section>';
+  return [cover,identification,...spreads,directory];
+}
+function passportPage(index) {
+  if(!openPassport)return;
+  const {child}=openPassport;
+  const pages=passportPages(openPassport);
+  const pageIndex=Math.max(0,Math.min(pages.length-1,index));
+  const state={...openPassport,index:pageIndex};
+  openPanel('<div class="passport-book" data-passport-page="'+pageIndex+'">'+pages[pageIndex]+'</div><div class="toolbar passport-nav"><button class="quiet" data-j-page="'+(pageIndex-1)+'" '+(!pageIndex?'disabled':'')+'>Previous page</button>'+
+    '<label>Passport page <select data-j-pass-page>'+passportNames.map((name,i)=>'<option value="'+i+'" '+(i===pageIndex?'selected':'')+'>'+safe(name)+'</option>').join('')+'</select></label>'+
+    '<button class="quiet" data-j-page="'+(pageIndex+1)+'" '+(pageIndex===pages.length-1?'disabled':'')+'>Next page</button><button class="button" data-j-print>Print Passport</button></div>');
+  openPassport=state;
+  dialog.classList.add('official-window','passport-window');
+  currentDocument={kind:'passport',markup:pages.slice(0,5).join('')};
+  dialog.scrollTop=0;
+  tell(child+'’s passport · '+passportNames[pageIndex]);
+}
+async function passportVisit(id) {
+  const state=openPassport;
+  const row=juniorVisible().find(item=>item.id===id&&item.kind==='stamp');
+  if(!state||!row||!juniorOpen(row))throw Error('This destination is unavailable.');
+  const child=state.child;
+  const existing=juniorEntries(child).find(item=>item.activity===id);
+  if(!existing){
+    if(preview) juniorPracticeSubmit(row,[child],{});
+    else checked(await app.db.rpc('junior_submit',{participants:[child],activity_id:id,response:{}}));
+    await juniorRefresh();
+  }
+  const stamp=juniorEntries(child).find(item=>item.activity===id);
+  if(!stamp)throw Error('The stamp could not be saved. Please try again.');
+  openPanel('<section class="passport-sheet passport-reveal '+(!existing?'is-stamping':'')+'"><span class="passport-kicker">Office of Saint Nicholas · Passport Desk</span><h2>'+(!existing?'Stamp collected':'Already stamped')+'</h2>'+stampMarkup(id,stamp,state.art)+
+    '<p>Filed in '+safe(child)+'’s passport.</p><div class="toolbar"><button class="quiet" data-j-page="'+state.index+'">Back to Passport</button><button class="button" data-j-destination="'+id+'">Open destination</button></div></section>');
+  openPassport=state;
+  dialog.classList.add('official-window','passport-window');
+  dialog.scrollTop=0;
+}
+function visitJuniorDestination(row) {
+  dialog.close();
+  juniorCategory='all';
+  const {route,target}=row.content;
+  const scroll=()=>requestAnimationFrame(()=>$(target)?.scrollIntoView({block:'start'}));
+  if(location.hash==='#'+route){render();scroll();}
+  else {addEventListener('hashchange',scroll,{once:true});location.hash=route;}
+}
+function passportLink(child,label='View Passport'){
+  return children().includes(child)&&juniorVisible().some(row=>row.id==='passport')?'<button class="quiet passport-link" data-j-passport="'+safe(child)+'">'+label+'</button>':'';
+}
+function printJuniorDocument() {
+  if(!currentDocument)return;
+  const sheet=document.createElement('iframe');
+  sheet.className='document-print-frame';
+  sheet.title='Official North Pole document for printing';
+  document.body.append(sheet);
+  const doc=sheet.contentDocument;
+  const landscape=currentDocument.kind==='certificate';
+  doc.open();
+  doc.write('<!doctype html><html><head><title>North Pole credentials</title><style>@page{size:letter '+(landscape?'landscape':'portrait')+';margin:.35in}body{margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact;font-family:Georgia,serif;color:#4e351d}.official-diploma{display:block;width:100%;height:auto}.passport-cover,.passport-sheet{padding:.35in;border:4px double #9f7443;background:#f6e2b5;break-after:page;min-height:8in}.passport-cover{background:#163536;color:#e9c687;text-align:center;padding-top:2in}.passport-sheet:last-child{break-after:auto}.passport-crest{width:135px;height:135px}.passport-stamps{display:grid;grid-template-columns:1fr 1fr;gap:.28in}.passport-stamp{margin:.1in;text-align:center;break-inside:avoid}.passport-stamp>svg{width:130px;height:130px;display:block;margin:auto}.passport-stamp small,.passport-stamp strong{display:block}.unearned{display:none}.passport-kicker,dt{font-size:.8em;text-transform:uppercase;letter-spacing:.08em}dd{margin:0 0 .15in}.passport-signature,.passport-name{font-size:25px;font-style:italic}.passport-id-grid{display:grid;grid-template-columns:160px 1fr;gap:25px}.passport-frame h2{font-size:45px}</style></head><body>'+currentDocument.markup+'<'+'/body><'+'/html>');
+  doc.close();
+  const win=sheet.contentWindow;
+  win.addEventListener('afterprint',()=>sheet.remove(),{once:true});
+  setTimeout(()=>{win.focus();win.print();},180);
+}
+async function downloadJuniorCertificate() {
+  if(currentDocument?.kind!=='certificate')return;
+  const {markup,filename}=currentDocument;
+  const uri=URL.createObjectURL(new Blob([markup.replace('<svg class=', '<svg width="1200" height="800" class=')],{type:'image/svg+xml;charset=utf-8'}));
+  try{
+    const image=new Image();
+    image.src=uri;
+    await image.decode();
+    const canvas=document.createElement('canvas');canvas.width=2400;canvas.height=1600;
+    canvas.getContext('2d').drawImage(image,0,0,2400,1600);
+    const jpeg=new Uint8Array(await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.94)).then(blob=>blob.arrayBuffer()));
+    const encoder=new TextEncoder(), chunks=[], offsets=[0];
+    let bytes=0;
+    const write=value=>{const block=typeof value==='string'?encoder.encode(value):value;chunks.push(block);bytes+=block.length;};
+    const object=(id,...parts)=>{offsets[id]=bytes;write(id+' 0 obj\n');for(const part of parts)write(part);write('\nendobj\n');};
+    const draw='q\n720 0 0 480 36 66 cm\n/Diploma Do\nQ\n';
+    write('%PDF-1.4\n');
+    object(1,'<< /Type /Catalog /Pages 2 0 R >>');
+    object(2,'<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
+    object(3,'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 792 612] /Resources << /XObject << /Diploma 4 0 R >> >> /Contents 5 0 R >>');
+    object(4,'<< /Type /XObject /Subtype /Image /Width 2400 /Height 1600 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+jpeg.length+' >>\nstream\n',jpeg,'\nendstream');
+    object(5,'<< /Length '+draw.length+' >>\nstream\n'+draw+'endstream');
+    const start=bytes;
+    write('xref\n0 6\n0000000000 65535 f \n'+offsets.slice(1).map(offset=>String(offset).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n'+start+'\n%%EOF\n');
+    const file=URL.createObjectURL(new Blob(chunks,{type:'application/pdf'}));
+    const link=document.createElement('a');link.href=file;link.download=filename;document.body.append(link);link.click();link.remove();
+    setTimeout(()=>URL.revokeObjectURL(file),1500);
+  }finally{URL.revokeObjectURL(uri);}
+}
+function juniorPollMemo(row,entries) {
+  const counts=row.content.options.map((_,index)=>entries.filter(vote=>vote.payload.option===index).length);
+  const highest=Math.max(...counts);
+  const winners=row.content.options.filter((_,index)=>counts[index]===highest);
+  if(!highest) return 'The ballot closed without votes. The office has filed the blank tally for future reference.';
+  if(winners.length>1) return 'The ballot ended in a tie between '+winners.join(' and ')+'. The committee has called its next meeting to discuss the possibility of another meeting.';
+  return winners[0]+' received the most votes. '+row.content.description;
+}
+function juniorPollResults(row) {
+  const entries=juniorCurrent().entries.filter(entry=>entry.activity===row.id);
+  const total=entries.length;
+  return '<ul class="junior-tallies">'+row.content.options.map((option,index)=>{
+    const count=entries.filter(entry=>entry.payload.option===index).length;
+    return '<li><span>'+safe(option)+'</span><progress aria-label="'+safe(option)+' tally" value="'+count+'" max="'+Math.max(total,1)+'"></progress><strong>'+count+'</strong></li>';
+  }).join('')+'</ul><p>'+total+' of '+children().length+' participants voted.</p>'+
+    (juniorOpen(row)?'':'<p class="junior-memo"><strong>Official follow-up</strong><br>'+safe(juniorPollMemo(row,entries))+'</p>');
+}
+function juniorPage() {
+  const visible=juniorVisible();
+  if(juniorCategory!=='all'&&!visible.some(row=>row.kind===juniorCategory)) juniorCategory='all';
+  const child=juniorParticipant();
+  const entries=juniorEntries(child);
+  const awards=entries.filter(row=>juniorCredentialKinds.includes(row.kind)).slice(0,4);
+  const groups=juniorGroups.map(([kind,label,seal])=>{
+    const rows=visible.filter(row=>row.kind===kind);
+    if(!rows.length||juniorCategory!=='all'&&juniorCategory!==kind) return '';
+    const stampCount=entries.filter(entry=>entry.kind==='stamp').length;
+    const stampExtra=kind==='stamp'?'<small>'+stampCount+' / '+rows.length+' available stamps</small>':'';
+    return '<section class="junior-section" data-render-key="junior-'+kind+'" id="junior-'+(kind==='case'?'cases':kind)+'"><h2><span aria-hidden="true">'+seal+'</span> '+label+'</h2>'+stampExtra+
+      (kind==='stamp'?passportLink(child,'Open Passport & Destination Directory'):'')+'<div class="junior-register">'+rows.map(row=>{
+        const earned=entries.find(entry=>entry.activity===row.id);
+        const status=kind==='poll'?juniorOpen(row)?earned?'Voted · editable':'Ballot open':'Ballot closed':kind==='stamp'&&aStampEarned(row)?'Stamped':earned?'Recorded':'Available';
+        return '<button class="junior-dossier" data-j-open="'+row.id+'" data-render-key="'+row.id+'"><span class="junior-seal" aria-hidden="true">'+safe(row.content.seal||seal)+'</span><span><strong>'+safe(row.title)+'</strong><small>'+safe(status)+'</small></span><span aria-hidden="true">›</span></button>';
+      }).join('')+'</div></section>';
+  }).join('');
+  return '<section class="junior-mast" aria-labelledby="junior-title"><span class="tag">Honorary personnel · North Pole HQ</span><h1 id="junior-title">Junior North Pole <em>Division</em></h1><p>Pick an assignment, follow a clue, or leave the workshop a good idea.</p></section>'+
+    '<div class="junior-controls">'+juniorSelector()+'<label>Show <select id="junior-category"><option value="all">All assignments</option>'+juniorGroups.filter(([key])=>visible.some(row=>row.kind===key)).map(([key,label])=>'<option value="'+key+'" '+(key===juniorCategory?'selected':'')+'>'+label+'</option>').join('')+'</select></label>'+
+    (visible.some(row=>row.id==='achievements')&&children().includes(child)?juniorRecordLink(child):'')+passportLink(child,'My North Pole Passport')+'</div>'+
+    (awards.length?'<section class="junior-section"><h2>Recently earned</h2><div class="junior-recent">'+awards.map(row=>'<button class="junior-award" data-j-certificate="'+safe(child)+'" data-j-id="'+safe(row.activity)+'" data-j-entry="'+safe(row.entry)+'">'+juniorAward(row)+'<span class="document-view-label">View Certificate</span></button>').join('')+'</div></section>':'')+
+    (groups||'<p>The Junior office is preparing its first assignments.</p>');
+}
+const aStampEarned=row=>juniorPeople(true).length&&juniorPeople(true).every(child=>juniorEntries(child).some(entry=>entry.activity===row.id));
+function juniorBrief(post) {
+  const poll=juniorVisible().filter(row=>row.kind==='poll').find(row=>post?(/\bpajama/i.test(post.title)&&row.id==='pajamas')||(/cocoa/i.test(post.title)&&row.id==='cocoa')||(/cookie/i.test(post.title)&&row.id==='cookie')||(/reindeer/i.test(post.title)&&row.id==='overtime'):juniorOpen(row));
+  if(!poll) return '';
+  return '<section class="junior-wire" data-render-key="junior-ballot"><span class="tag">Junior Division · '+(juniorOpen(poll)?'Open ballot':'Ballot results')+'</span><p>'+safe(poll.title)+'</p><button class="quiet" data-j-open="'+poll.id+'">'+(juniorOpen(poll)?'Open ballot':'Read results')+'</button></section>';
+}
+function juniorActivity(id) {
+  const row=juniorVisible().find(activity=>activity.id===id);
+  if(!row) return;
+  if(row.kind==='stamp') {
+    const child=juniorParticipant();
+    if(children().includes(child)) void juniorPassport(child,5).catch(error=>tell(error.message));
+    else {openPanel('<h2>Choose a passport bearer</h2>'+juniorSelector());panel.dataset.juniorActivity=row.id;}
+    return;
+  }
+  const together=['innovation','mission'].includes(row.kind);
+  const people=juniorPeople(together);
+  const current=juniorCurrent().entries.find(entry=>entry.child===people[0]&&entry.activity===id);
+  const c=row.content;
+  const artwork=['workshop','dispatch'].includes(c.art)?'<div class="letter-illustration" style="--picture:var(--'+c.art+')" role="img" aria-label="'+(c.art==='workshop'?'North Pole workshop':'North Pole evidence desk')+'"></div>':'';
+  let body=artwork+'<span class="tag">'+safe(c.case?'Case '+c.case:c.department||'Junior North Pole Division')+'</span><h2>'+safe(row.title)+'</h2><p>'+safe(c.description)+'</p>'+juniorSelector();
+  if(row.kind==='poll') body+=juniorPollResults(row)+(row.closes_at?'<p>Closes '+juniorDate(row.closes_at)+'</p>':'');
+  if(row.kind==='case') body+=['clues','witnesses','suspects'].map((key,index)=>'<details class="junior-evidence" '+(index===0?'open':'')+'><summary>'+['Evidence and clues','Witness statements','Suspect profiles'][index]+'</summary><ul>'+c[key].map(val=>'<li>'+safe(val)+'</li>').join('')+'</ul></details>').join('')+(current?'<p class="junior-memo"><strong>Official case resolution</strong><br>'+safe(current.payload.resolution)+'</p>':'');
+  if(!juniorOpen(row)||!people.length){openPanel(body+(!people.length?'<p>Choose one junior agent for this assignment.</p>':''));panel.dataset.juniorActivity=row.id;return;}
+  let form='';
+  if(row.kind==='poll') form='<fieldset><legend>Your vote</legend>'+c.options.map((opt,index)=>'<label class="junior-choice"><input required type="radio" name="option" value="'+index+'" '+(current?.payload.option===index?'checked':'')+'> '+safe(opt)+'</label>').join('')+'</fieldset>';
+  if(row.kind==='academy'||row.kind==='case'){
+    const profile=app.data.family_tracking.find(record=>record.child===people[0]);
+    const qs=c.levels[juniorLevel(profile.age)];
+    form=qs.map(({prompt,options,pictures,hint},index)=>'<fieldset data-j-question="'+index+'"><legend>'+(index+1)+'. '+safe(prompt)+'</legend><div class="'+(pictures?'junior-picture-choices':'')+'">'+options.map((value,i)=>'<label class="junior-choice"><input required type="radio" name="q'+index+'" value="'+i+'">'+(pictures?'<span class="junior-picture" aria-hidden="true">'+safe(pictures[i])+'</span>':'')+'<span>'+safe(value)+'</span></label>').join('')+'</div><p class="junior-hint" hidden>'+safe(hint)+'</p></fieldset>').join('');
+  }
+  if(row.kind==='stamp') form='<p>Open this department’s dossier. The passport desk stamps your record automatically.</p>';
+  if(row.kind==='innovation') form=field('Category','<select name="category">'+c.categories.map(value=>'<option>'+safe(value)+'</option>').join('')+'</select>')+field('Your idea','<textarea name="idea" maxlength="700" required></textarea>')+'<small>Dictation or help from a sibling or grown-up is welcome.</small>';
+  if(row.kind==='mission'){
+    const missions=due().filter(item=>item.kind==='Mission'&&item.completed&&!item.archived&&!item.lodge);
+    if(!missions.length) {openPanel(body+'<p>Completed household missions will appear here. This is optional.</p>');return;}
+    form=field('Existing completed mission','<select name="mission">'+missions.map(item=>'<option value="'+item.id+'">'+safe(item.title)+'</option>').join('')+'</select>');
+  }
+  const actions={poll:current?'Update vote':'Cast vote',academy:'Complete training',case:'Submit findings',stamp:'Visit department',innovation:'Send idea',mission:'Record participation'};
+  openPanel(body+'<form class="stack" id="junior-activity" data-j-id="'+row.id+'">'+form+'<button class="button">'+actions[row.kind]+'</button><p class="error" data-error role="status"></p></form>');
+}
+function juniorPracticeSubmit(row,people,response) {
+  const record=preview.junior.find(definition=>definition.id===row.id);
+  let payload={title:row.title,seal:row.content.seal||'✦'};
+  let entry='';
+  if(row.kind==='academy'||row.kind==='case'){
+    const correct=record.key[juniorLevel(app.data.family_tracking.find(profile=>profile.child===people[0]).age)];
+    const revisit=correct.flatMap((option,index)=>option===response.answers[index]?[]:[index]);
+    if(revisit.length) return {success:false,revisit};
+    if(row.kind==='case') payload={...payload,resolution:record.key.resolution,findings:response.answers};
+  }
+  if(row.kind==='poll') payload.option=response.option;
+  if(row.kind==='innovation'){
+    if(!response.idea.trim()) throw Error('Add a short idea first.');
+    entry=crypto.randomUUID(); payload={...payload,category:response.category,idea:response.idea.trim()};
+  }
+  if(row.kind==='mission'){
+    const complete=due().find(item=>String(item.id)===response.mission&&item.kind==='Mission'&&item.completed&&!item.lodge&&!item.archived);
+    if(!complete) throw Error('Choose a completed mission.');
+    entry=response.mission;payload.title=complete.title;
+  }
+  const rows=local.get('junior-entries',[]);
+  for(const child of people){
+    const existing=rows.find(saved=>saved.child===child&&saved.activity===row.id&&saved.entry===entry);
+    if(!existing) rows.push({child,activity:row.id,entry,kind:row.kind,payload,registration:crypto.randomUUID(),earned_at:now().toISOString()});
+    else if(row.kind==='poll') existing.payload=payload;
+  }
+  local.set('junior-entries',rows);
+  return {success:true,resolution:record.key.resolution};
+}
+async function juniorSubmit(form,data) {
+  const row=juniorVisible().find(activity=>activity.id===form.dataset.jId);
+  if(!row||!juniorOpen(row)) throw Error('This assignment is closed or unavailable.');
+  const people=juniorPeople(['innovation','stamp','mission'].includes(row.kind));
+  if(!people.length) throw Error('Choose a participant.');
+  const response=row.kind==='poll'?{option:Number(data.option)}:row.kind==='innovation'?{category:data.category,idea:data.idea}:row.kind==='mission'?{mission:data.mission}:
+    {answers:[...form.querySelectorAll('[data-j-question]')].map((_,index)=>Number(data['q'+index]))};
+  const entryId=row.kind==='mission'?response.mission:'';
+  const firstAward=!juniorEntries(people[0]).some(saved=>saved.activity===row.id&&saved.entry===entryId);
+  const result=preview?juniorPracticeSubmit(row,people,response):checked(await app.db.rpc('junior_submit',{participants:people,activity_id:row.id,response}));
+  if(!result.success){
+    form.querySelector('[data-error]').textContent='Good detective work. Take another look at the clues marked below.';
+    for(const item of form.querySelectorAll('[data-j-question]')) item.querySelector('.junior-hint').hidden=!result.revisit.includes(Number(item.dataset.jQuestion));
+    form.querySelector('[data-j-question="'+result.revisit[0]+'"]')?.scrollIntoView({block:'nearest'});
+    return;
+  }
+  await juniorRefresh();
+  if(row.kind==='stamp'){
+    dialog.close();
+    juniorCategory='all';
+    const route=row.content.route;
+    const move=()=>requestAnimationFrame(()=>$(row.content.target)?.scrollIntoView({block:'start'}));
+    if(location.hash==='#'+route){render(); move();}
+    else {addEventListener('hashchange',move,{once:true});location.hash=route;}
+    tell('Passport stamped.');
+  } else if(row.kind==='poll') {
+    juniorActivity(row.id);
+    tell('Ballot recorded.');
+  } else if(row.kind==='innovation') {
+    openPanel('<section class="junior-certificate"><span class="junior-seal" aria-hidden="true">⚙</span><span class="tag">Automatic workshop receipt</span><h2>Idea received</h2><p>Experimental Christmas Innovation has your proposal. Engineering will check its magical feasibility and locate the correct clipboard.</p><p>Filed for '+safe(people.join(', '))+'.</p></section>');
+  } else {
+    await juniorCertificate(people[0],row.id,entryId,firstAward);
+  }
+}
+async function juniorOffice() {
+  if(!isParent()) return;
+  const data=await juniorRefresh(true);
+  if(!data||!isParent())return;
+  const summary=children().map(child=>'<li><strong>'+safe(child)+'</strong> · '+data.entries.filter(row=>row.child===child).length+' records</li>').join('');
+  const documents=children().map(child=>'<section class="junior-office-entry"><strong>'+safe(child)+'</strong><div class="toolbar">'+passportLink(child)+'<button class="quiet" data-j-record="'+safe(child)+'">View Credentials</button></div></section>').join('');
+  openPanel('<span class="tag">Restricted · Junior Division</span><h2>Junior North Pole Operations</h2>'+documents+'<ul>'+summary+'</ul><button class="button" data-j-issue>Issue special credential</button>'+
+    data.activities.filter(row=>row.kind!=='special').map(row=>{
+      const records=data.entries.filter(entry=>entry.activity===row.id);
+      return '<details class="junior-evidence"><summary>'+safe(row.title)+' · '+records.length+' records</summary><p>'+safe(row.content.description)+'</p><p>'+(row.enabled?'Enabled':'Disabled')+' · '+juniorDate(row.opens_at)+'</p>'+
+        '<div class="toolbar"><button class="quiet" data-j-schedule="'+row.id+'">Change schedule</button><button class="quiet" data-j-preview="'+row.id+'">Preview activity</button></div>'+
+        (row.kind==='poll'?juniorPollResults(row):'')+records.map(entry=>'<div class="junior-office-entry"><strong>'+safe(entry.child)+'</strong> · '+juniorDate(entry.earned_at)+'<p>'+safe(entry.payload.idea||entry.payload.resolution||(row.kind==='poll'?row.content.options[entry.payload.option]:entry.payload.title))+'</p><button class="quiet" data-j-correct="'+safe(JSON.stringify([entry.child,entry.activity,entry.entry]))+'">Correct or reset</button></div>').join('')+'</details>';
+    }).join(''));
+}
+function juniorAdminEditor(action,value) {
+  if(!isParent())return;
+  const row=juniorCurrent().activities.find(item=>item.id===value);
+  const options=children().map(child=>'<option>'+safe(child)+'</option>').join('');
+  let fields='';
+  if(action==='schedule'&&row) fields='<input type="hidden" name="activity" value="'+row.id+'"><label><input type="checkbox" name="enabled" '+(row.enabled?'checked':'')+'> Enabled</label>'+
+    field('Opens (EST)','<input type="datetime-local" name="opens" required value="'+inputDate(row.opens_at)+'">')+field('Closes (EST)','<input type="datetime-local" name="closes" '+(row.kind==='poll'?'required':'')+' value="'+(row.closes_at?inputDate(row.closes_at):'')+'">');
+  if(action==='issue') fields=field('Junior agent','<select name="child">'+options+'</select>')+field('Honorary credential title','<input name="title" maxlength="120" required>');
+  if(action==='move'){
+    const [child,activity,entry]=JSON.parse(value);
+    fields='<p>Current participant: '+safe(child)+'</p><input type="hidden" name="child" value="'+safe(child)+'"><input type="hidden" name="activity" value="'+safe(activity)+'"><input type="hidden" name="entry" value="'+safe(entry)+'">'+field('Move to','<select name="to">'+options+'</select>')+'<label><input type="checkbox" name="confirmReset"> Confirm removal of this activity record</label><button class="quiet" name="mode" value="reset">Reset this entry</button>';
+  }
+  openPanel('<h2>'+({schedule:'Activity schedule',issue:'Issue honorary credential',move:'Correct participation'}[action])+'</h2><form class="stack" id="junior-admin" data-j-action="'+action+'">'+fields+'<button class="button" name="mode" value="save">Save change</button><p class="error" data-error role="alert"></p></form>');
+}
+async function juniorManage(form,data,submitter){
+  if(!isParent())throw Error('Parent clearance required.');
+  const action=submitter?.value==='reset'?'reset':form.dataset.jAction;
+  if(action==='reset'&&!data.confirmReset) throw Error('Confirm removal first.');
+  if(action==='schedule'){
+    data.opens=toEastern(data.opens); data.closes=data.closes?toEastern(data.closes):null;data.enabled=data.enabled==='on';
+    if(data.closes&&new Date(data.closes)<=new Date(data.opens)) throw Error('Closing time must follow opening time.');
+  }
+  if(action==='issue'&&!data.title.trim()) throw Error('Enter a credential title.');
+  if(!preview) checked(await app.db.rpc('junior_manage',{action,data}));
+  else if(action==='schedule'){
+    const changes=local.get('junior-settings',{});
+    changes[data.activity]={opens_at:data.opens,closes_at:data.closes,enabled:data.enabled};local.set('junior-settings',changes);
+  } else {
+    const rows=local.get('junior-entries',[]);
+    const match=row=>row.child===data.child&&row.activity===data.activity&&row.entry===data.entry;
+    if(action==='move'){
+      if(data.to!==data.child&&rows.some(row=>row.child===data.to&&row.activity===data.activity&&row.entry===data.entry)) throw Error('This participant already has that record.');
+      const row=rows.find(match);if(!row)throw Error('Record unavailable.');row.child=data.to;
+    }
+    if(action==='issue') rows.push({child:data.child,activity:'special',entry:crypto.randomUUID(),kind:'special',payload:{title:data.title.trim(),seal:'✦'},registration:crypto.randomUUID(),earned_at:now().toISOString()});
+    local.set('junior-entries',action==='reset'?rows.filter(row=>!match(row)):rows);
+  }
+  render(); await juniorOffice();
+}
+
 function saveClock(value) {
   app.clock=value; if(!app.familyPreview) local.set('family-post-clock',value); render();
 }
@@ -1072,6 +1572,32 @@ document.addEventListener('click',async event=>{
   const {account:open,filter,read,edit,track,logout}=button.dataset;
   if (button.id==='account'||open!==undefined) account();
   if (button.hasAttribute('data-clearance')) clearanceEntry();
+  if(button.dataset.jOpen) juniorActivity(button.dataset.jOpen);
+  if(button.dataset.jRecord) juniorRecord(button.dataset.jRecord);
+  try {
+    if(button.dataset.jCertificate) await juniorCertificate(button.dataset.jCertificate,button.dataset.jId,button.dataset.jEntry);
+    if(button.dataset.jPassport) await juniorPassport(button.dataset.jPassport);
+    if(button.dataset.jPage!==undefined) passportPage(Number(button.dataset.jPage));
+    if(button.dataset.jPassVisit) await passportVisit(button.dataset.jPassVisit);
+    if(button.dataset.jDestination) {
+      const destination=juniorVisible().find(row=>row.id===button.dataset.jDestination);
+      if(destination) visitJuniorDestination(destination);
+    }
+    if(button.hasAttribute('data-j-print')) printJuniorDocument();
+    if(button.hasAttribute('data-j-pdf')) await downloadJuniorCertificate();
+  } catch(error) {tell(error.message);}
+  if(isParent()){
+    if(button.hasAttribute('data-j-office')) {try{await juniorOffice();}catch(error){tell(error.message);}}
+    if(button.hasAttribute('data-j-issue')) juniorAdminEditor('issue');
+    if(button.dataset.jSchedule) juniorAdminEditor('schedule',button.dataset.jSchedule);
+    if(button.dataset.jCorrect) juniorAdminEditor('move',button.dataset.jCorrect);
+    if(button.dataset.jPreview){
+      const row=juniorCurrent().activities.find(item=>item.id===button.dataset.jPreview);
+      if(row) openPanel('<span class="tag">Parent preview · '+juniorDate(row.opens_at)+'</span><h2>'+safe(row.title)+'</h2><p>'+safe(row.content.description)+'</p>'+
+        ['options','clues','witnesses','suspects','categories'].map(key=>row.content[key]?'<details><summary>'+safe(key)+'</summary><ul>'+row.content[key].map(value=>'<li>'+safe(value)+'</li>').join('')+'</ul></details>':'').join('')+
+        Object.entries(row.content.levels||{}).map(([level,items])=>'<details><summary>'+safe(level)+'</summary><ol>'+items.map(item=>'<li>'+safe(item.prompt)+'</li>').join('')+'</ol></details>').join('')+'<button class="quiet" data-j-office>Back to Junior Operations</button>');
+    }
+  }
   if (button.hasAttribute('data-leave-office')) leaveOffice();
   if (button.hasAttribute('data-change-pin')&&isParent()&&!preview) clearancePin('change');
   if (preview&&isParent()&&button.hasAttribute('data-reset-preview')) {
@@ -1079,7 +1605,7 @@ document.addEventListener('click',async event=>{
      '<button class="button" data-confirm-reset>Reset and return to HQ</button>');
   }
   if (preview&&isParent()&&button.hasAttribute('data-confirm-reset')) {
-    for(const key of ['family-post-data','family-post-clock','read','preview-attempts','guardian-mail','guardian-gifts']) local.remove(key);
+    for(const key of ['family-post-data','family-post-clock','read','preview-attempts','guardian-mail','guardian-gifts','junior-entries','junior-settings','junior-participant','junior-category']) local.remove(key);
     app.data=previewSample();
     app.read={};
     app.clock=initialPreviewClock;
@@ -1185,6 +1711,15 @@ document.addEventListener('click',async event=>{
 });
 document.addEventListener('change',async event=>{
   const input=event.target;
+  if(input.hasAttribute('data-j-participant')){
+    local.set('junior-participant',input.value);
+    const activity=$('#junior-activity')?.dataset.jId||panel.dataset.juniorActivity;
+    if(dialog.open&&activity) juniorActivity(activity);
+    else render();
+    return;
+  }
+  if(input.hasAttribute('data-j-pass-page')){passportPage(Number(input.value));return;}
+  if(input.id==='junior-category'){juniorCategory=input.value;local.set('junior-category',juniorCategory);render();return;}
   if (isParent()&&input.dataset.officeFilter) {
     app.officeFilters[input.dataset.officeFilter]=input.value;
     render();
@@ -1193,13 +1728,15 @@ document.addEventListener('change',async event=>{
 });
 document.addEventListener('submit',async event=>{
   const form=event.target;
-  if (!['guardian-auth','guardian-send','guardian-response','guardian-gifts','clearance-auth','clearance-pin','signin','transmission','tracking','operation','elf-profile','santa-mail','postal-reply','nightly-observations'].includes(form.id)) return;
+  if (!['junior-activity','junior-admin','guardian-auth','guardian-send','guardian-response','guardian-gifts','clearance-auth','clearance-pin','signin','transmission','tracking','operation','elf-profile','santa-mail','postal-reply','nightly-observations'].includes(form.id)) return;
   event.preventDefault();
   const button=form.querySelector('button');
   const errorBox=form.querySelector('[data-error]');
   button.disabled=true; errorBox.textContent='';
   const data=Object.fromEntries(new FormData(form));
   try {
+    if(form.id==='junior-activity'){await juniorSubmit(form,data);return;}
+    if(form.id==='junior-admin'){await juniorManage(form,data,event.submitter);return;}
     if(form.id.startsWith('guardian-')) {await submitGuardian(form,data,event.submitter);return;}
     if (['clearance-auth','clearance-pin'].includes(form.id)) {
       await submitClearance(form,data);
@@ -1282,6 +1819,9 @@ addEventListener('hashchange',()=>{
   app.filter=nextFilter;nextFilter='All';render();window.scrollTo(0,0);
 });
 dialog.addEventListener('close',()=>{
+  openPassport=null;
+  currentDocument=null;
+  dialog.classList.remove('official-window','passport-window');
   clearGuardianAuthorization();
   if(app.pendingAdmin) {
     const client=app.pendingAdmin;
