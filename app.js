@@ -1173,25 +1173,34 @@ const juniorTitle=child=>({1:'Junior Field Analyst',2:'Junior Workshop Liaison',
 const juniorId=child=>'NP-JR-'+String(juniorTrack(child)).padStart(2,'0');
 const registration=row=>String(row.registration||[row.activity,row.entry||'01',row.earned_at.replace(/\D/g,'').slice(0,17)].join('-')).replaceAll('-','').toUpperCase().match(/.{1,8}/g).join(' ');
 const documentDate=value=>dashboardDate.format(new Date(value)).replace(/^[^,]+, /,'')+' EST';
-function documentSource(name) {
+const documentArtPromises=new Map();
+function documentArt(name) {
+  // The embedded preview supplies data URLs. Production serves the approved WebP sheets.
   const css=getComputedStyle(document.documentElement).getPropertyValue('--'+name).trim();
-  return css.slice(4,-1).replace(/^["']|["']$/g,'');
+  const embedded=css.slice(4,-1).replace(/^["']|["']$/g,'');
+  if(embedded.startsWith('data:')) return Promise.resolve(embedded);
+  if(!documentArtPromises.has(name)) documentArtPromises.set(name,(async()=>{
+    for(const path of ['art/'+name+'.webp',name+'.webp']){
+      try{
+        const response=await fetch(new URL(path,document.baseURI),{cache:'no-cache'});
+        if(!response.ok||!response.headers.get('content-type')?.startsWith('image/')) continue;
+        const blob=await response.blob();
+        const image=await createImageBitmap(blob);
+        image.close();
+        return await new Promise((resolve,reject)=>{
+          const reader=new FileReader();
+          reader.onload=()=>resolve(reader.result);
+          reader.onerror=()=>reject(reader.error);
+          reader.readAsDataURL(blob);
+        });
+      }catch{ /* Try the legacy root placement before showing the record without artwork. */ }
+    }
+    documentArtPromises.delete(name);
+    return null;
+  })());
+  return documentArtPromises.get(name);
 }
-let documentArtPromises=new Map();
-async function documentArt(name) {
-  const source=documentSource(name);
-  if(source.startsWith('data:')) return source;
-  if(!documentArtPromises.has(source)) documentArtPromises.set(source,(async()=>{
-    const res=await fetch(source);
-    if(!res.ok) throw Error('Could not load the document artwork.');
-    const blob=await res.blob();
-    return new Promise((resolve,reject)=>{
-      const reader=new FileReader();
-      reader.onload=()=>resolve(reader.result); reader.onerror=reject; reader.readAsDataURL(blob);
-    });
-  })().catch(error=>{documentArtPromises.delete(source);throw error;}));
-  return documentArtPromises.get(source);
-}
+const documentArtNotice='<p class="junior-memo" role="status">Your record is saved. The artwork is temporarily unavailable. Close and reopen this document to try again.</p>';
 function diplomaMarkup(row,art) {
   const [department,color,crest]=documentIdentities[row.activity]||[
     row.kind==='case'?'Bureau of Investigations':'Junior North Pole Division',
@@ -1204,7 +1213,7 @@ function diplomaMarkup(row,art) {
   const midpoint=Math.ceil(title.length/2);
   const breakAt=title.lastIndexOf(' ',midpoint)>0?title.lastIndexOf(' ',midpoint):midpoint;
   const lines=title.length>57?[title.slice(0,breakAt).trim(),title.slice(breakAt).trim()]:[title];
-  const crestImage=(x,y,size,index)=>'<svg x="'+x+'" y="'+y+'" width="'+size+'" height="'+size+'" viewBox="'+(index%3)*100+' '+Math.floor(index/3)*100+' 100 100"><image width="300" height="300" preserveAspectRatio="none" href="'+safe(art)+'"/></svg>';
+  const crestImage=(x,y,size,index)=>!art?'':'<svg x="'+x+'" y="'+y+'" width="'+size+'" height="'+size+'" viewBox="'+(index%3)*100+' '+Math.floor(index/3)*100+' 100 100"><image width="300" height="300" preserveAspectRatio="none" href="'+safe(art)+'"/></svg>';
   const corners=[[56,56,0],[1144,56,90],[1144,744,180],[56,744,270]];
   return '<svg class="official-diploma" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" role="img" aria-label="'+safe(title+' awarded to '+row.child)+'">'+
     '<defs><radialGradient id="paper"><stop stop-color="#fff7df"/><stop offset="1" stop-color="#dfc08a"/></radialGradient><pattern id="grain" width="10" height="7" patternUnits="userSpaceOnUse"><path d="M1 2h2m3 3h1" stroke="#815a34" stroke-width=".5" opacity=".14"/></pattern><pattern id="guilloche" width="28" height="16" patternUnits="userSpaceOnUse"><path d="M0 8Q7-5 14 8t14 0M0 8q7 13 14 0t14 0" fill="none" stroke="#a16f30" stroke-width=".8"/></pattern></defs>'+
@@ -1229,7 +1238,7 @@ async function juniorCertificate(child,id,entry,celebrate=false) {
   const art=await documentArt('junior-crests');
   const svg=diplomaMarkup(row,art);
   const fresh=celebrate?'<div class="credential-celebration" aria-hidden="true"><i>✦</i><i>✧</i><i>✦</i><i>✧</i><i>✦</i></div><p role="status" class="credential-awarded">Credential earned. Filed in '+safe(child)+'’s honorary personnel record.</p>':'';
-  openPanel('<div class="official-document '+(celebrate?'is-awarded':'')+'">'+fresh+svg+
+  openPanel('<div class="official-document '+(celebrate?'is-awarded':'')+'">'+fresh+svg+(art?'':documentArtNotice)+
     (row.payload.resolution?'<p class="junior-memo"><strong>Official case resolution</strong><br>'+safe(row.payload.resolution)+'</p>':'')+
     '<div class="toolbar document-actions"><button class="quiet" data-j-print>Print Certificate</button><button class="button" data-j-pdf>Download Certificate as PDF</button></div></div>');
   currentDocument={kind:'certificate',markup:svg,filename:'North-Pole-'+child+'-'+id+'.pdf'};
@@ -1239,7 +1248,7 @@ async function juniorCertificate(child,id,entry,celebrate=false) {
 function stampMarkup(id,row,art) {
   const i=passportStops.findIndex(stop=>stop[0]===id);
   if(i<0)return '';
-  return '<figure class="passport-stamp '+(row?'earned':'unearned')+'"><svg viewBox="0 0 100 100" aria-hidden="true"><svg width="100" height="100" viewBox="'+(i%4)*100+' '+Math.floor(i/4)*100+' 100 100"><image width="400" height="300" preserveAspectRatio="none" href="'+safe(art)+'"/></svg></svg><figcaption><strong>'+safe(passportStops[i][1])+'</strong><small>'+(row?documentDate(row.earned_at):'Stamp not collected')+'</small></figcaption></figure>';
+  return '<figure class="passport-stamp '+(row?'earned':'unearned')+'">'+(art?'<svg viewBox="0 0 100 100" aria-hidden="true"><svg width="100" height="100" viewBox="'+(i%4)*100+' '+Math.floor(i/4)*100+' 100 100"><image width="400" height="300" preserveAspectRatio="none" href="'+safe(art)+'"/></svg></svg>':'')+'<figcaption><strong>'+safe(passportStops[i][1])+'</strong><small>'+(row?documentDate(row.earned_at):'Stamp not collected')+'</small></figcaption></figure>';
 }
 const passportNames=['Cover','Identification','Places & posts','Crews & workshops','Flight & discovery','Destination directory'];
 let openPassport=null;
@@ -1261,7 +1270,7 @@ async function juniorPassport(child,firstPage=0) {
 function passportPages({child,issue,art,crests}) {
   const stamps=juniorEntries(child).filter(row=>row.kind==='stamp');
   const earned=id=>stamps.find(row=>row.activity===id);
-  const crest='<svg class="passport-crest" viewBox="200 200 100 100" aria-hidden="true"><image width="300" height="300" preserveAspectRatio="none" href="'+safe(crests)+'"/></svg>';
+  const crest=!crests?'':'<svg class="passport-crest" viewBox="200 200 100 100" aria-hidden="true"><image width="300" height="300" preserveAspectRatio="none" href="'+safe(crests)+'"/></svg>';
   const cover='<section class="passport-cover"><div class="passport-frame"><span>OFFICE OF SAINT NICHOLAS</span>'+crest+'<h2>North Pole<br>Passport</h2><p>Junior Personnel</p><span>✦ &nbsp; NORTH POLE GOVERNMENT &nbsp; ✦</span></div></section>';
   const identification='<section class="passport-sheet passport-id"><span class="passport-kicker">01 · Identification</span><h2>Official bearer</h2><div class="passport-id-grid">'+crest+'<dl><div><dt>Full name</dt><dd class="passport-name">'+safe(child)+'</dd></div><div><dt>Honorary assignment</dt><dd>'+safe(juniorTitle(child))+'</dd></div><div><dt>Personnel ID</dt><dd>'+safe(juniorId(child))+'</dd></div><div><dt>Passport number</dt><dd>NP '+safe(registration(issue))+'</dd></div><div><dt>Issued</dt><dd>'+documentDate(issue.earned_at)+'</dd></div></dl></div><p>Issuing authority · Office of Saint Nicholas</p><p class="passport-signature">Santa Claus</p></section>';
   const spreads=[0,4,8].map((offset,i)=>'<section class="passport-sheet"><span class="passport-kicker">0'+(i+2)+' · Department visas</span><h2>'+passportNames[i+2]+'</h2><div class="passport-stamps">'+passportStops.slice(offset,offset+4).map(([id])=>stampMarkup(id,earned(id),art)).join('')+'</div></section>');
@@ -1279,7 +1288,7 @@ function passportPage(index) {
   const pages=passportPages(openPassport);
   const pageIndex=Math.max(0,Math.min(pages.length-1,index));
   const state={...openPassport,index:pageIndex};
-  openPanel('<div class="passport-book" data-passport-page="'+pageIndex+'">'+pages[pageIndex]+'</div><div class="toolbar passport-nav"><button class="quiet" data-j-page="'+(pageIndex-1)+'" '+(!pageIndex?'disabled':'')+'>Previous page</button>'+
+  openPanel('<div class="passport-book" data-passport-page="'+pageIndex+'">'+pages[pageIndex]+'</div>'+(state.art&&state.crests?'':documentArtNotice)+'<div class="toolbar passport-nav"><button class="quiet" data-j-page="'+(pageIndex-1)+'" '+(!pageIndex?'disabled':'')+'>Previous page</button>'+
     '<label>Passport page <select data-j-pass-page>'+passportNames.map((name,i)=>'<option value="'+i+'" '+(i===pageIndex?'selected':'')+'>'+safe(name)+'</option>').join('')+'</select></label>'+
     '<button class="quiet" data-j-page="'+(pageIndex+1)+'" '+(pageIndex===pages.length-1?'disabled':'')+'>Next page</button><button class="button" data-j-print>Print Passport</button></div>');
   openPassport=state;

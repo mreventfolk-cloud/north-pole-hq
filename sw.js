@@ -1,5 +1,5 @@
 /* Cache the static shell only. Supabase requests always go to the network. */
-const CACHE = 'north-pole-shell-v7';
+const CACHE = 'north-pole-shell-v8';
 const shell = ['./','./index.html','./style.css','./app.js','./art/village.webp','./art/icon-192.png'];
 const resources = new Set(shell.map(path=>new URL(path,self.registration.scope).href));
 self.addEventListener('install', event=>{
