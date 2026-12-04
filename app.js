@@ -145,7 +145,72 @@ const seasonDay = () => {
 };
 const dateKey = time => inputDate(time).slice(0,10);
 const percent = value => Math.max(0,Math.min(100,Number(value)||0));
-const productionPercent = child => child.production_percent ?? Math.round(Object.keys(stages).reduce((sum,key)=>sum+child[key],0)/5);
+const annualGiftTarget=9600000000;
+const worldwideChildren=2400000000;
+const productionDays=[4,7,10,13,16,19,21,23,24];
+const productionPath=(time,points)=>{
+  const year=inputDate(time).slice(0,4);
+  const dates=productionDays.map(day=>Date.parse(year+'-12-'+String(day).padStart(2,'0')+'T06:00:00-05:00'));
+  const slot=dates.findIndex(date=>date>time);
+  if(slot===0)return points[0];
+  if(slot===-1)return points.at(-1);
+  const fraction=(time-dates[slot-1])/(dates[slot]-dates[slot-1]);
+  return points[slot-1]+(points[slot]-points[slot-1])*fraction;
+};
+const openingWorkstreams=[
+  [35,10,0,0,5],
+  [45,15,0,0,10],
+  [52,20,0,0,10]
+];
+const laterWorkstreams=[
+  [65,25,5,0,25],[83,50,25,0,42],[94,72,41,4,43],
+  [98,86,57,15,47],[100,94,73,32,48],[100,98,90,55,57],
+  [100,100,98,82,70],[100,100,100,100,100]
+];
+const productionOverride=value=>value==null||String(value).trim()===''?null:percent(value);
+function giftProgress(child,time=now()){
+  const override=productionOverride(child.production_percent);
+  const keys=Object.keys(stages);
+  if(override!==null || child.christmas_list_status!=='received'){
+    const values=Object.fromEntries(keys.map(key=>[key,percent(child[key])]));
+    return {values,stage:child.stage,overall:override??Math.round(keys.reduce((sum,key)=>sum+values[key],0)/keys.length)};
+  }
+  const track=Math.max(0,Math.min(2,(Number(child.badge_track)||children().indexOf(child.child)+1)-1));
+  const initial=openingWorkstreams[track];
+  const values=Object.fromEntries(keys.map((key,index)=>{
+    const points=laterWorkstreams.map((row,milestone)=>{
+      const spacing=[0,0,1,1,1,1,1,0][milestone];
+      const gap=[0,2,4][track]*spacing;
+      return percent(row[index]+gap);
+    });
+    // Preserve a monotonic path even when some workstreams start earlier than others.
+    points.unshift(initial[index]);
+    for(let i=1;i<points.length;i++)points[i]=Math.max(points[i-1],points[i]);
+    return [key,Math.floor(productionPath(time,points))];
+  }));
+  const mean=keys.reduce((sum,key)=>sum+values[key],0)/keys.length;
+  const overall=mean<100?Math.min(99,Math.round(mean)):100;
+  const stage=keys.every(key=>values[key]===100)?'Ready for delivery':values.loading>=32?'Sleigh loading':values.wrapping>=25?'Santa sack packing':
+    values.quality>=25?'Quality assurance':values.manufacturing>=45?'Workshop Assembly':'Materials Gathered';
+  return {overall,values,stage};
+}
+const productionPercent=child=>giftProgress(child).overall;
+function worldwideProduction(time,disruptions){
+  const made=Math.floor(productionPath(time,[6243817592,6716924987,7394816234,8163457081,8837362943,9314023679,9502173647,annualGiftTarget,annualGiftTarget]));
+  const packed=Math.floor(productionPath(time,[2883746291,3837201465,4796128739,5764197082,6718294621,7875416438,8833649172,9408372142,annualGiftTarget]));
+  const openingQa=184629385;
+  const qa=Math.min(made-packed,Math.max(0,Math.round(productionPath(time,[openingQa,209351841,175047591,193405284,151298171,112870543,71145391,9747059,0])*(1+disruptions*.07))));
+  const waitingForPacking=made-qa-packed;
+  const hour=Math.floor(Number(time)/3600000);
+  const wave=Math.sin(hour/3.82);
+  const sway=Math.sin(hour/12.72);
+  const year=inputDate(time).slice(0,4);
+  const start=Date.parse(year+'-12-04T06:00:00-05:00');
+  const since=Math.max(0,(time-start)/3600000);
+  const variation=(amplitude,period)=>Math.round(amplitude*Math.sin(since/period));
+  return {made,packed,qa,waitingForPacking,cookies:12847280+variation(219000,4.3)+variation(315000,15.9),
+    cocoa:57+variation(9,4.1)+variation(7,18),productivity:87+(since<1?0:Math.round(wave*2+sway))-Math.min(12,disruptions*3)};
+}
 const profileName = id => id==='snowflake' ? 'Snowflake' : 'Dash';
 const operationsData = () => app.data.operations || [];
 const operationLabel = label => ({
@@ -158,26 +223,45 @@ const isIncident = row => row.kind==='Incident'||row.kind==='Alert';
 const isOpen = row => isIncident(row) && /^(open|active|monitoring|investigating)$/i.test(row.investigation) &&
   (!['FW26-PIP','FW26-CAKE'].includes(row.case_no)||!due().some(post=>post.case_no==='FW26-ALUMNI'&&!post.archived));
 const meterMarkup = (label,value) => '<progress aria-label="'+safe(label)+'" value="'+percent(value)+'" max="100"></progress>';
-function metrics(area,rows=due()) {
+const compactCount=new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:2});
+const productionIncidents=rows=>{
+  const seen=new Set();
+  return rows.filter(row=>!row.archived&&!row.lodge&&(isIncident(row)||row.case_no)).filter(row=>{
+    const key=row.case_no||row.id;
+    if(seen.has(key))return false;
+    seen.add(key);
+    return isOpen(row)&&/workshop safety|toy engineering|gift distribution|quality assurance|merry operations/i.test(row.department||'');
+  }).length;
+};
+function metrics(area,summary=false){
+  const time=now();
+  const disruptions=productionIncidents(due());
+  const stock=worldwideProduction(time,disruptions);
+  const count=value=>summary?compactCount.format(value):formatCount(value);
+  const pct=value=>(value>=100?100:Math.min(99,Math.round(value)))+'%';
   const day=seasonDay();
-  const phase=Math.min(100,12+day*4.2);
+  const loading=Math.min(stock.packed/annualGiftTarget*100,productionPath(time,[12,21,34,45,57,70,84,96,100]));
   const metricsByArea={
     Workshop:[
-      ['Toys manufactured',formatCount(8420+day*376)],['Toys awaiting QA',formatCount(Math.max(0,385-day*19))],
-      ['Gifts wrapped',formatCount(3600+day*549)],['Gifts awaiting wrapping',formatCount(Math.max(0,2450-day*124))],
-      ['Workshop productivity',(87+day%9)+'%'],['Cookie inventory',formatCount(280+(day*23)%180)+' tins'],
-      ['Hot cocoa reserves',(57+(day*11)%37)+'%'],['Production disruptions',String(rows.filter(isOpen).filter(row=>!row.lodge).slice(0,4).length)]
+      ['Gifts manufactured',count(stock.made)],['Gifts awaiting QA',count(stock.qa)],
+      ['Gifts packed',count(stock.packed)],['Gifts awaiting packing',count(stock.waitingForPacking)],
+      ['Workshop productivity',pct(stock.productivity)],['Cookie inventory',count(stock.cookies)+' tins'],
+      ['Hot cocoa reserves',pct(stock.cocoa)],['Production disruptions',String(disruptions)],
+      ...(!summary?[['Children registered worldwide',count(worldwideChildren)],['Annual gift target',count(annualGiftTarget)],
+        ['Manufacturing complete',pct(stock.made/annualGiftTarget*100)],['Packing complete',pct(stock.packed/annualGiftTarget*100)]]:[])
     ],
     Sleigh:[
-      ['Sleigh loading',Math.round(phase)+'%'],['Delivery readiness',Math.min(100,Math.round(phase+7))+'%'],
-      ['Reindeer readiness',Math.min(100,79+day)+'%'],['Christmas magic reserves',Math.min(100,65+day*2)+'%']
+      ['Sleigh loading',pct(loading)],['Delivery readiness',pct(Math.min(loading,79+day+1))],
+      ['Reindeer readiness',pct(Math.min(100,79+day+1))],['Christmas magic reserves',pct(Math.min(100,65+day*2))],
+      ...(!summary?[['Packed gifts staged in warehouse',count(stock.packed-Math.min(stock.packed,Math.floor(annualGiftTarget*loading/100)))]]:[])
     ]
   };
-  return metricsByArea[area].map(([label,value])=>[operationLabel(label),op(label)?.trim()||value]);
+  return metricsByArea[area];
 }
-function metricTable(area) {
-  return '<div class="metric-grid">'+metrics(area).map(([label,value])=>'<div><span>'+safe(label)+'</span><strong>'+safe(value)+'</strong>'+
-    (/^\d+%$/.test(value)?meterMarkup(label,parseInt(value,10)):'')+'</div>').join('')+'</div>';
+function metricTable(area,summary=false) {
+  return '<div class="metric-grid">'+metrics(area,summary).map(([label,value])=>'<div><span>'+safe(label)+'</span><strong>'+safe(value)+'</strong>'+
+    (/^\d+%$/.test(value)?meterMarkup(label,parseInt(value,10)):'')+'</div>').join('')+'</div>'+
+    (!summary?'<p class="tag">Worldwide operations · '+dateFmt.format(now())+' · '+timeFmt.format(now())+' EST</p>':'');
 }
 function quickPost(row,excerpt=false) {
   if (!row) return '';
@@ -348,12 +432,12 @@ function niceStatus(value) {
   return value==='In good standing' ? 'Confirmed' : value;
 }
 function familyRecord(row,index) {
-  const progress=productionPercent(row);
+  const {overall:progress,stage}=giftProgress(row);
   const reportDate=row.reported_on?dateFmt.format(new Date(row.reported_on+'T12:00:00-05:00')):'Awaiting first report';
   return '<article class="family-pass record-'+index+'" data-render-key="family-'+safe(row.child)+'"><div class="pass-name"><span class="tag">Age '+safe(row.age)+'</span><h3>'+safe(row.child)+'</h3></div>'+
     '<div class="pass-seal"><span class="tag">Nice List</span><strong>'+safe(niceStatus(row.nice))+'</strong></div>'+
     '<div class="pass-prep"><strong class="pass-gauge" style="--reading:'+percent(progress)+'%" aria-label="'+progress+' percent">'+progress+'%</strong>'+
-    '<div><span class="tag">Gift Prep</span><span>'+safe(row.stage)+'</span></div></div>'+
+    '<div><span class="tag">Gift Prep</span><span>'+safe(stage)+'</span></div></div>'+
     (row.christmas_list_status&&row.christmas_list_status!=='unknown'?'<span class="pass-award list-receipt '+(row.christmas_list_status==='overdue'?'list-overdue':'')+'">'+safe(listChoices[row.christmas_list_status])+'</span>':'')+
     (badgeFor(row)?'<span class="pass-award">'+safe(badgeFor(row))+'</span>':'')+
     '<details class="pass-report" data-render-key="field-report"><summary>Elf Field Report <small>'+reportDate+'</small></summary>'+
@@ -416,7 +500,7 @@ function hero() {
     return isOpen(row);
   });
   const unread=rows.filter(row=>!app.read[row.id]).length;
-  const sleigh=metrics('Sleigh',rows)[1][1];
+  const sleigh=metrics('Sleigh',true)[1][1];
   const dayTime=Number(inputDate(now()).slice(11,13));
   const shift=dayTime<6||dayTime>=18?'Night watch':'Day shift';
   const santa=rows.find(row=>row.kind==='Santa');
@@ -430,8 +514,8 @@ function hero() {
   const datedAlert=rows.find(row=>row.kind==='Alert'&&dateKey(row.publish_at)===dateKey(now()));
   const familyPanel=consoleSection('Family Watch','<a href="#workshop">View Gift Production Records</a>',householdAssignment()+'<div class="family-passes">'+family+'</div>'+householdWatch(),'family-watch');
   const elfPanel=consoleSection('Elf Watch','<a href="#personnel">Employee files →</a>','<p class="tag shift-label">'+shift+'</p>'+elfProfiles(),'elf-watch');
-  const metricsPanel='<div class="operations-pair">'+consoleSection('Workshop floor','<a href="#workshop">Workshop →</a>',metricTable('Workshop'),'workshop-watch')+
-    consoleSection('Sleigh operations','<a href="#sleigh">Flight board →</a>',metricTable('Sleigh'),'sleigh-watch')+'</div>';
+  const metricsPanel='<div class="operations-pair">'+consoleSection('Workshop floor','<a href="#workshop">Workshop →</a>',metricTable('Workshop',true),'workshop-watch')+
+    consoleSection('Sleigh operations','<a href="#sleigh">Flight board →</a>',metricTable('Sleigh',true),'sleigh-watch')+'</div>';
   const missionPanel=consoleSection('Today’s mission','<a href="#mission">Mission desk →</a>',currentMission(rows),'mission-watch');
   const mailPanel=consoleSection('From the North Pole','<a href="#dispatch">All dispatches →</a>',juniorBrief()+quickPost(santa,true)+quickPost(elfNote,true)+
       (santa||elfNote?'':'<p>The post is quiet until activation.</p>')+(linked?'<div class="toolbar"><button class="quiet" data-mailbox>Mailbox · '+releasedReplies().filter(reply=>!app.read['reply-'+reply.id]).length+' new</button>'+
@@ -453,15 +537,20 @@ function hero() {
     (datedAlert?'<div class="command-alert">'+quickPost(datedAlert)+'</div>':'')+
     '<div class="command-grid briefing-grid">'+panels+'</div></div>';
 }
+const calculatedOperationLabels=new Set(['Toys manufactured','Toys awaiting QA','Gifts wrapped','Gifts awaiting wrapping',
+  'Workshop productivity','Cookie inventory','Hot cocoa reserves','Production disruptions','Sleigh loading','Delivery readiness','Reindeer readiness',
+  'Christmas magic reserves']);
 function operations(area,title) {
-  const rows=(app.data.operations||[]).filter(row=>row.area===area&&row.value);
-  return '<section class="ops"><h2>'+title+'</h2><dl>'+rows.map(row=>'<div><dt>'+safe(operationLabel(row.label))+'</dt><dd>'+safe(row.value)+'</dd></div>').join('')+'</dl></section>';
+  const rows=(app.data.operations||[]).filter(row=>row.area===area&&row.value&&!calculatedOperationLabels.has(row.label));
+  return '<section class="ops"><h2>'+title+'</h2><dl>'+rows.map(row=>'<div><dt>'+safe(row.label==='Toys on the line'?'Toy assembly department batch':row.label==='Wrapping stations online'?'Packing stations online · local floor':operationLabel(row.label))+'</dt><dd>'+safe(row.value)+'</dd></div>').join('')+'</dl></section>';
 }
 function pageBody(current) {
   const rows=due();
   if (current==='junior') return juniorPage();
   if (current==='dispatch') {
-    return heading('Incoming correspondence','Dispatch Room','Letters, workplace memos, and reports from the night shift.')+
+    const listsProcessed=Math.floor(productionPath(now(),[1713842195,1845128013,1980041282,2132685119,2268190527,2344157218,2383024721,2397128472,worldwideChildren]));
+    return heading('Incoming correspondence','Dispatch Room','Household mail and North Pole dispatches from the night shift.')+
+      '<p class="tag">Worldwide Postal Service · '+formatCount(listsProcessed)+' Christmas list files processed</p>'+
     '<div class="hero-small panorama" role="img" aria-label="Lantern-lit North Pole mail and telegraph room" style="--picture:var(--dispatch)"></div><div class="toolbar" aria-label="Filter transmissions">'+['All',...Object.keys(kinds)].map(key=>'<button class="quiet '+(key===app.filter?'active':'')+'" aria-pressed="'+(key===app.filter)+'" data-filter="'+key+'">'+(kinds[key]||'All transmissions')+'</button>').join('')+'</div>'+
     guardianInvitation()+ledger(rows.filter(row=>!row.archived&&(app.filter==='All'||row.kind===app.filter)));
   }
@@ -472,9 +561,9 @@ function pageBody(current) {
   }
   if (current==='workshop') {
     const records=app.data.family_tracking || [];
-    return heading('Toy production & family records','Workshop Ledger','Positive recognition, household observations, and the crew’s progress.')+
+    return heading('Toy production & family records','Workshop Ledger','Household gift records and worldwide production. Risbeck gifts are prepared unwrapped for Santa sacks.')+
     '<div class="hero-small" role="img" aria-label="The North Pole toy workshop" style="--picture:var(--workshop)"></div>'+
-    records.map(record=>'<section class="child-record"><div><span class="tag">Age '+record.age+'</span><h3>'+safe(record.child)+'</h3><p>'+safe(record.nice)+'</p><p>'+safe(record.recognition)+'</p><p>'+safe(record.observation)+'</p></div><div class="production">'+Object.entries(stages).map(([key,label])=>'<label><span>'+label+' · '+record[key]+'%</span><progress value="'+record[key]+'" max="100"></progress></label>').join('')+'</div></section>').join('')+
+    records.map(record=>{const gift=giftProgress(record);return '<section class="child-record"><div><span class="tag">Age '+record.age+'</span><h3>'+safe(record.child)+'</h3><p>'+safe(gift.stage)+' · '+gift.overall+'%</p><p>'+safe(record.nice)+'</p><p>'+safe(record.recognition)+'</p><p>'+safe(record.observation)+'</p></div><div class="production">'+Object.entries(stages).map(([key,label])=>'<label><span>'+label+' · '+gift.values[key]+'%</span><progress value="'+gift.values[key]+'" max="100"></progress></label>').join('')+'</div></section>';}).join('')+
     metricTable('Workshop')+operations('Workshop','Production floor');
   }
   if (current==='personnel') return heading('Elf Resource Management','Elf Personnel','Timecards, payroll, PTO, and cocoa allocations.')+
@@ -527,7 +616,7 @@ function office() {
     '<div class="toolbar"><button class="button" data-nightly>Edit all three observations</button>'+children().map(child=>'<button class="quiet" data-track="'+safe(child)+'">Edit '+safe(child)+'’s record</button>').join('')+
     (app.data.elf_profiles||[]).map(({id})=>'<button class="quiet" data-elf="'+id+'">Edit '+profileName(id)+'</button>').join('')+'</div>'+
     (all().some(row=>row.lodge)?'<details class="ops" data-render-key="field-controls"><summary>Private field release controls</summary><p>Release eligible field posts after you choose to reveal them. Future release dates still apply.</p><div class="toolbar"><button class="quiet" data-field-release="yes">Authorize field release</button><button class="quiet" data-field-release="no">Close field release</button></div></details>':'')+
-    '<details class="ops" data-render-key="operations-controls"><summary>Household, workshop and sleigh controls</summary><div class="toolbar">'+operationsData().filter(row=>row.area!=='Personnel'&&row.label!=='Dangerous conditions').map(row=>'<button class="quiet" data-operation="'+safe(row.label)+'">'+safe(householdStatuses[row.label]?.label||operationLabel(row.label))+'</button>').join('')+'</div></details>'+
+    '<details class="ops" data-render-key="operations-controls"><summary>Household, workshop and sleigh controls</summary><div class="toolbar">'+operationsData().filter(row=>row.area!=='Personnel'&&row.label!=='Dangerous conditions'&&!calculatedOperationLabels.has(row.label)).map(row=>'<button class="quiet" data-operation="'+safe(row.label)+'">'+safe(householdStatuses[row.label]?.label||operationLabel(row.label))+'</button>').join('')+'</div></details>'+
     '<div class="section-head"><h2>Release calendar</h2><span class="tag">'+safe(month)+'</span></div>'+
     '<div class="office-filters">'+field('Filter by date','<input data-office-filter="date" type="date" value="'+safe(filters.date)+'">')+
     field('Content type','<select data-office-filter="kind">'+options(Object.keys(kinds),filters.kind)+'</select>')+
@@ -1034,14 +1123,15 @@ function tracking(child) {
   if (!isParent()||!children().includes(child)) return;
   const row=(app.data.family_tracking||[]).find(record=>record.child===child)||{};
   openPanel('<h2>'+safe(child)+'’s record</h2><form class="stack" id="tracking" data-child="'+safe(child)+'">'+
-    field('Christmas list receipt · paperwork only','<select name="christmas_list_status">'+Object.entries(listChoices).map(([key,label])=>
+    field('Christmas list receipt · starts automatic gift preparation','<select name="christmas_list_status">'+Object.entries(listChoices).map(([key,label])=>
       '<option value="'+key+'" '+((row.christmas_list_status||'unknown')===key?'selected':'')+'>'+safe(label)+'</option>').join('')+'</select>')+
     field('Nice List status','<input name="nice" maxlength="120" required value="'+safe(row.nice)+'">')+
-    field('Gift production stage','<input name="stage" maxlength="120" required value="'+safe(row.stage)+'">')+
+    field('Manual production stage','<input name="stage" maxlength="120" required value="'+safe(row.stage)+'">')+
     field('Household observation · visible to family','<textarea name="observation" maxlength="2000">'+safe(row.observation)+'</textarea>')+
     field('Honorary badge override (blank to use rotation)','<input name="badge_override" maxlength="120" value="'+safe(row.badge_override)+'">')+
     field('Positive recognition','<textarea name="recognition" maxlength="2000">'+safe(row.recognition)+'</textarea>')+
-    field('Overall gift percentage override (leave blank for stage average)','<input type="number" name="production_percent" min="0" max="100" value="'+safe(row.production_percent)+'">')+
+    field('Overall gift percentage override (blank resumes automatic progression when the list is received)','<input type="number" name="production_percent" min="0" max="100" value="'+safe(row.production_percent)+'">')+
+    '<button class="quiet" type="button" data-resume-gift>Clear override and resume automatic progression</button><p>For a received list, the stage and workstream fields below apply when an overall override is set.</p>'+
     field('Age','<input name="age" type="number" min="0" max="120" required value="'+row.age+'">')+
     Object.entries(stages).map(([key,label])=>field(label+' (%)','<input type="number" name="'+key+'" min="0" max="100" required value="'+row[key]+'">')).join('')+
     '<button class="button">Save family record</button><p class="error" data-error role="alert"></p></form>');
@@ -1577,6 +1667,12 @@ document.addEventListener('click',async event=>{
   const category=event.target.closest('a[data-category]');
   if (category && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) nextFilter=category.dataset.category;
   const button=event.target.closest('button');
+  if(button?.hasAttribute('data-resume-gift')){
+    const form=button.form;
+    form.elements.production_percent.value='';
+    form.elements.production_percent.focus();
+    return;
+  }
   if (!button) return;
   const {account:open,filter,read,edit,track,logout}=button.dataset;
   if (button.id==='account'||open!==undefined) account();
@@ -1797,7 +1893,7 @@ document.addEventListener('submit',async event=>{
       const child=form.dataset.child;
       const previous=app.data.family_tracking.find(row=>row.child===child);
       const observation=data.observation.trim();
-      const payload={child,christmas_list_status:data.christmas_list_status,badge_track:previous.badge_track??null,age:Number(data.age),reported_on:observation===previous.observation?previous.reported_on:observation?dateKey(now()):null,production_percent:data.production_percent===''?null:Number(data.production_percent),recognition:data.recognition.trim(),badge_override:data.badge_override.trim(),...Object.fromEntries(Object.keys(stages).map(key=>[key,Number(data[key])])),nice:data.nice.trim(),stage:data.stage.trim(),observation:data.observation.trim()};
+      const payload={child,christmas_list_status:data.christmas_list_status,badge_track:previous.badge_track??null,age:Number(data.age),reported_on:observation===previous.observation?previous.reported_on:observation?dateKey(now()):null,production_percent:productionOverride(data.production_percent),recognition:data.recognition.trim(),badge_override:data.badge_override.trim(),...Object.fromEntries(Object.keys(stages).map(key=>[key,Number(data[key])])),nice:data.nice.trim(),stage:data.stage.trim(),observation:data.observation.trim()};
       if (!payload.nice||!payload.stage) throw Error('Enter the Nice List status and production stage.');
       if (preview) {
         Object.assign(previous,payload);
@@ -1856,6 +1952,9 @@ function updateCountdown() {
   if(readout.textContent!==countdown) readout.textContent=countdown;
 }
 setInterval(updateCountdown,15000);
+setInterval(()=>{
+  if(app.role&&!document.hidden&&!dialog.open&&['hq','workshop','sleigh'].includes(location.hash.slice(1)||'hq'))render();
+},60000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&app.session) load();});
 if (!preview && 'serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('./sw.js').catch(()=>{});
 
